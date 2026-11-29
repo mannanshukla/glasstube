@@ -83,6 +83,12 @@ Website
   Public source: https://github.com/mannanshukla/glasstube
   Published at https://mannan.dev/glasstube/ using GitHub Pages, main /docs.
   HTTPS enforced. HTML and all image assets returned 200 and matched the source.
-  Firefox desktop and 390px mobile captures checked; transparent frame margins
-  clipped to prevent horizontal overflow. Install anchor, FAQ expansion and the
-  public build-instructions link checked on the deployed page.
+  Firefox desktop and 390px mobile captures checked. Install anchor, FAQ expansion
+  and the public build-instructions link checked on the deployed page.
+  Alignment follow-up: both phones now share identical top/bottom and caption
+  positions. Navigation, sections and the landscape screenshot share one gutter.
+  SVG composes the supplied frame and undistorted screenshots in pixel coordinates,
+  including the landscape orientation. Text columns share paragraph baselines.
+  Rendered geometry checks passed at widths 320, 360, 621, 768 and 1280: equal phone
+  sizes, aligned edges/captions, shared section gutters and no horizontal overflow.
+  Evidence: build/site-alignment-checks.json. No app code changed in this follow-up.

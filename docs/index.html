@@ -19,8 +19,24 @@
   <div class="actions"><a class="button" href="#install">Get GlassTube</a><a class="text-link" href="https://github.com/mannanshukla/glasstube">Explore the source</a></div>
   <p class="meta">Free · iOS 26.1 or later · Preview 0.4</p>
   <div class="devices" aria-label="GlassTube app screenshots">
-    <figure class="device-figure"><div class="device"><img class="screen" src="assets/subscriptions.png" alt="GlassTube’s chronological subscription feed with demonstration videos from NASA" width="1206" height="2622" fetchpriority="high"><img class="frame" src="assets/iphone-frame.png" alt="" aria-hidden="true"></div><figcaption>Your subscriptions.</figcaption></figure>
-    <figure class="device-figure second-device"><div class="device"><img class="screen" src="assets/player-portrait.png" alt="GlassTube’s native player showing Earth from space with playback controls" width="1206" height="2622" fetchpriority="high"><img class="frame" src="assets/iphone-frame.png" alt="" aria-hidden="true"></div><figcaption>Your player.</figcaption></figure>
+    <figure class="device-figure">
+      <svg class="device" viewBox="160 40 712 1454" width="712" height="1454" role="img" aria-labelledby="subscriptions-title">
+        <title id="subscriptions-title">GlassTube’s chronological subscription feed with demonstration videos from NASA</title>
+        <defs><clipPath id="subscriptions-screen"><rect x="188" y="64" width="654" height="1406" rx="112" ry="106"/></clipPath></defs>
+        <image href="assets/subscriptions.png" x="192" y="68" width="646" height="1398" preserveAspectRatio="xMidYMid slice" clip-path="url(#subscriptions-screen)"/>
+        <image href="assets/iphone-frame.png" width="1031" height="1526"/>
+      </svg>
+      <figcaption>Your subscriptions.</figcaption>
+    </figure>
+    <figure class="device-figure">
+      <svg class="device" viewBox="160 40 712 1454" width="712" height="1454" role="img" aria-labelledby="player-portrait-title">
+        <title id="player-portrait-title">GlassTube’s native player showing Earth from space with playback controls</title>
+        <defs><clipPath id="player-portrait-screen"><rect x="188" y="64" width="654" height="1406" rx="112" ry="106"/></clipPath></defs>
+        <image href="assets/player-portrait.png" x="192" y="68" width="646" height="1398" preserveAspectRatio="xMidYMid slice" clip-path="url(#player-portrait-screen)"/>
+        <image href="assets/iphone-frame.png" width="1031" height="1526"/>
+      </svg>
+      <figcaption>Your player.</figcaption>
+    </figure>
   </div>
 </header>
 <section id="features" class="overview section-gray"><div class="wrap">
@@ -31,10 +47,18 @@
 <section id="player" class="player-section wrap">
   <p class="eyebrow">A native player</p><h2>Feels right.<br>In every orientation.</h2>
   <p class="section-intro">Liquid Glass controls. Familiar gestures.<br>Playback powered by AetherEngine.</p>
-  <figure class="landscape"><img src="assets/player-landscape.png" alt="GlassTube playing Earth from space in landscape, with native glass controls and a scrubber" width="2622" height="1206" loading="lazy"><figcaption>Actual app screenshot. Demonstration footage courtesy of NASA.</figcaption></figure>
+  <figure class="landscape">
+    <svg class="device" viewBox="40 159 1454 712" width="1454" height="712" role="img" aria-labelledby="landscape-title">
+      <title id="landscape-title">GlassTube playing Earth from space in landscape, with native glass controls and a scrubber</title>
+      <defs><clipPath id="landscape-screen"><rect x="64" y="189" width="1406" height="654" rx="106" ry="112"/></clipPath></defs>
+      <image href="assets/player-landscape.png" x="68" y="193" width="1398" height="646" preserveAspectRatio="xMidYMid slice" clip-path="url(#landscape-screen)"/>
+      <image href="assets/iphone-frame.png" width="1031" height="1526" transform="translate(0 1031) rotate(-90)"/>
+    </svg>
+    <figcaption>Actual app screenshot. Demonstration footage courtesy of NASA.</figcaption>
+  </figure>
   <div class="feature-columns"><article><h3>Swipe to seek.</h3><p>Drag anywhere on the video. Move vertically for finer control, or double-tap either side to skip ten seconds.</p></article><article><h3>Keep listening.</h3><p>Background audio, system media controls and Picture in Picture. Minimize the player while browsing.</p></article><article><h3>Choose the quality.</h3><p>Set your maximum resolution and playback speed. Automatic recovery can reduce quality when a stream stalls.</p></article></div>
 </section>
-<section class="privacy section-gray"><div class="wrap privacy-inner"><div><p class="eyebrow">On your iPhone</p><h2>Your library.<br>Stays yours.</h2></div><div><p class="section-intro">Subscriptions, saves, history and settings stay on your device.</p><p>No GlassTube account. No analytics. No companion computer needed for playback. Content is requested directly from YouTube and its media origins.</p></div></div></section>
+<section class="privacy section-gray"><div class="wrap"><p class="eyebrow">On your iPhone</p><div class="privacy-inner"><h2>Your library.<br>Stays yours.</h2><div><p class="section-intro">Subscriptions, saves, history and settings stay on your device.</p><p>No GlassTube account. No analytics. No companion computer needed for playback. Content is requested directly from YouTube and its media origins.</p></div></div></div></section>
 <section id="install" class="install wrap"><p class="eyebrow">Get GlassTube</p><h2>Make yourself<br>at home.</h2><p class="section-intro">An independent, open-source project.<br>Available to build with Xcode.</p><a class="button" href="https://github.com/mannanshukla/glasstube#build-and-test">Build instructions</a><div class="install-steps"><div><h3>Get the source.</h3><p>Clone the repository and open GlassTube.xcodeproj in Xcode 27.2 or later.</p></div><div><h3>Choose your team.</h3><p>Set your signing team and bundle identifier in Signing &amp; Capabilities.</p></div><div><h3>Run on iPhone.</h3><p>Use iOS 26.1 or later. Enable Developer Mode and trust your developer app when prompted.</p></div></div><p class="note">No App Store or TestFlight release yet. A Mac is needed to build and install. Personal Team signing needs periodic renewal.</p></section>
 <section class="questions wrap" aria-label="More information"><details><summary>What connects to the internet?</summary><p>YouTube pages, media and thumbnails are requested from their origins. SponsorBlock connects to its service only when enabled. Your interests and watch history are not sent to a remote recommendation model.</p></details><details><summary>Can I filter AI-generated videos?</summary><p>You can block channels and hide videos. An optional metadata filter catches explicit AI-production disclosures, but it cannot reliably detect undisclosed synthetic content. The default feed contains your subscriptions.</p></details><details><summary>What are the current limits?</summary><p>Public, signed-out content only. Comments are read-only and there are no YouTube downloads. YouTube can change its interfaces or rate-limit requests. The app retains saved listings and pauses requests during a cooldown. See the repository’s verification notes for hardware PiP and gesture test coverage.</p></details></section>
 </main>
