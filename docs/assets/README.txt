@@ -17,3 +17,11 @@ No negative CSS offsets or stretched screenshots are used.
 Demonstration footage and thumbnails: NASA Image and Video Library.
 https://images.nasa.gov/details/jsc2022m000172_Earth_in_4K_Expedition_65_Edition
 Images do not contain a personal subscription list or watch history.
+
+Social preview
+og-image.png is a 1200 x 630 opaque sRGB PNG composed from the actual icon,
+frame and screenshots above, with the site's typography and white background.
+Regenerate on macOS from the repository root:
+  swift scripts/make-og-image.swift
+The source layout uses two equally sized phones on a shared baseline and
+preserves the screenshot proportions. No app UI was generated or retouched.
