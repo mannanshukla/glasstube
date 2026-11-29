@@ -20,9 +20,10 @@ AetherEngine migration
   Position advanced from 77.70 to 147.90 seconds with no reported error and
   approximately 50–66 seconds buffered. This checks the native HLS route.
   A final physical-phone YouTube check played Kennan Rolsen's Ferrari 550 video
-  at the retained 360p preference: hardware H.264 video, AAC audio, 402x226 output
-  surface, playback advancing, no error or recovery attempt, and about 116 seconds
-  buffered. This is the independent on-device extraction and DASH playback route.
+  initially at 360p: hardware H.264 video, AAC audio, 402x226 output surface and
+  about 116 seconds buffered. Position advanced from 14.20 to 50.76 seconds;
+  the ending report showed 720p, paused, about 79 seconds buffered, and no error
+  or recovery attempt. This checks on-device extraction and DASH playback.
 
 Phone library and YouTube rate limit
   Version 0.4, bundle build 5, installed as an update, without uninstalling.
@@ -74,7 +75,8 @@ Evidence remains local in build/: core-tests.log, simulator-build.log,
   device-build.log, device-install-v0.4.log, aether-memory-audit.json,
   phone-library-v0.4.json, phone-hls-v0.4.json, phone-hls-end-v0.4.json,
   phone-discovery-v0.4.json, phone-final-discovery.json,
-  phone-final-youtube-session.json, phone-final-youtube-playback.json.
+  phone-final-youtube-session.json, phone-final-youtube-playback.json,
+  phone-final-youtube-end.json.
   Public screenshots use NASA demonstration content only.
 
 Website
@@ -84,4 +86,3 @@ Website
   Firefox desktop and 390px mobile captures checked; transparent frame margins
   clipped to prevent horizontal overflow. Install anchor, FAQ expansion and the
   public build-instructions link checked on the deployed page.
-
