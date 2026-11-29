@@ -1,0 +1,69 @@
+GlassTube 0.4 — verified November 29, 2026
+
+Builds and policy tests
+  Xcode 27.2; iOS 27.2 arm64 simulator; iPhone 16 Pro on iOS 27.2.1.
+  Simulator and signed device Debug builds succeeded. Fifty core tests passed.
+  Tests cover parsing, Shorts/ad exclusion, pagination/caches, library migration,
+  idempotent imports, local ranking, content-filter overrides, bounded recovery,
+  gesture scrub math, DASH range/XML validation, imported-file rebasing and
+  persistent HTTP 429 cooldown behavior (including Retry-After handling).
+
+AetherEngine migration
+  AetherEngine 7.77.0 replaces MPVKit. No MPV library remains in the app target.
+  Simulator live YouTube 1080p video with separate AAC audio decoded successfully
+  through an on-device SegmentBase DASH manifest. Position advanced, no reported
+  playback error; portrait and landscape surfaces had nonzero sizes.
+  A native imported 720p film rendered in portrait and landscape on the final
+  simulator build. Pausing, ten-second skip, minimization and menu presentation
+  were checked. Menu scrolling used an exposed accessibility scroll action.
+  The physical iPhone played Apple's public HLS test stream through AetherEngine.
+  Position advanced from 77.70 to 147.90 seconds with no reported error and
+  approximately 50–66 seconds buffered. This checks the native HLS route.
+
+Phone library and YouTube rate limit
+  Version 0.4, bundle build 5, installed as an update, without uninstalling.
+  All 74 requested channels were resolved from Firefox and imported by canonical
+  ID. Existing imports, saved items, history and preferences survived the update;
+  recommendations deliberately migrated to off. No personal list is in source.
+  The physical phone's YouTube watch-page requests returned HTTP 429 during the
+  large-library check. Initial metadata verification therefore could not fill
+  its feed. The new shared pacing/cooldown stops work on 429, respects Retry-After
+  (15 minutes otherwise), survives restart, and keeps candidates retryable.
+  A one-time initial cache of 241 previously verified long-form uploads and
+  their metadata was copied from the test library, restricted to the phone's
+  subscribed channel IDs. Every other library field stayed byte-for-byte
+  equivalent after JSON decoding. Playback and refresh do not depend on a Mac.
+  Do not interpret a successful HLS check as proof YouTube's rate limit cleared.
+
+Subscriptions and optional discovery
+  The main screen and tab are Subscriptions. Chronological is the default.
+  Discover and automatic seed searches remain disabled until explicitly enabled
+  in Settings. A later deliberate opt-in persists across launches.
+  Simulator import retained its pre-existing channel and added all 74 imports;
+  its prior verified feed held 285 uploads. Discovery topics and new-creator
+  rows were visually checked before disabling discovery by default.
+
+Gestures and limits of UI automation
+  Swipe-to-seek, variable precision, double-tap side skip/center play, swipe-down
+  minimize and pinch fit/fill are implemented. Scrub math has unit tests.
+  Center/side double taps were observed working. The native automation surface
+  did not deliver drag/pinch motions even to stock UIKit controls, so physical
+  pan/pinch feel is not claimed as tested. Hardware floating PiP, lock-screen
+  remote actions and a long background soak remain to be verified on this build.
+  PiP now shares Aether's output rather than creating a second lower-quality
+  player. Simulator AVKit reports PiP unsupported.
+
+Memory
+  All tracked wrappers/views released during six playback cycles. The process
+  retains one AetherEngine by design. Settled stopped footprint was about
+  81 MiB in the simulator; see MEMORY_AUDIT.txt for measurements and limits.
+
+Content filtering
+  AI filtering is a conservative metadata-disclosure heuristic plus explicit
+  hide/block controls, not an audiovisual classifier. Undisclosed synthetic
+  videos can get through. Subscriptions-first avoids automatic recommendations.
+
+Evidence remains local in build/: core-tests.log, simulator-build.log,
+  device-build.log, device-install-v0.4.log, aether-memory-audit.json,
+  phone-library-v0.4.json, phone-hls-v0.4.json, phone-hls-end-v0.4.json,
+  phone-discovery-v0.4.json. Public screenshots use NASA demonstration content only.

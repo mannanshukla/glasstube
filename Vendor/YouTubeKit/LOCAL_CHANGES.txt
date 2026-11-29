@@ -1,0 +1,28 @@
+Upstream: https://github.com/alexeichhorn/YouTubeKit
+Revision: 7f75a2299d (main, fetched November 27, 2026)
+License: MIT; retained in LICENSE. JavaScript resources retain their own notices.
+
+Changes for GlassTube:
+  1. Extraction.jsURL uses the TV player variant for the current player hash,
+     matching yt-dlp's current default. The web player b485e332 failed during
+     browser-only initialization (addOnDisposeCallback) in both JSC and Deno.
+     The TV variant successfully solves the current signatures on-device.
+  2. Resources/yt_ejs_helper.js is replaced with yt-dlp EJS 0.8.0's official
+     yt.solver.core.js. The Unlicense header is retained.
+
+Validated with local extraction and HTTP 206 media bytes from both combined
+and separate 1080p streams. GlassTube explicitly disables remote extraction
+by passing [.local] to every YouTube initializer.
+
+  3. PlayerScriptCache replaces unsafe shared JavaScript strings with an actor.
+     Cache keys are SHA256 of the exact versioned player URL. Up to three
+     scripts persist in Caches/GlassTubePlayer for at most 30 days; HTTP and
+     basic content checks reject error pages. A solver error removes the exact
+     script before retrying. A public clearPlayerScriptCache() hook supports
+     the app's Clear Cache control.
+
+  4. Stream exposes validated initialization/index byte ranges, codec strings,
+     and approximate duration from InnerTube's format metadata. GlassTube uses
+     these to build a single-file SegmentBase DASH manifest for AetherEngine,
+     allowing separate YouTube video and audio tracks to play together entirely
+     on-device. Remote stream metadata leaves these optional ranges absent.

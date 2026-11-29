@@ -1,0 +1,140 @@
+# GlassTube
+
+A native iPhone video player built with SwiftUI, Liquid Glass and AetherEngine.
+Your subscriptions in chronological order. No account or Mac companion needed
+for playback. The app requires iOS 26.1 or later.
+
+Website: https://mannan.dev/glasstube/
+Source: https://github.com/mannanshukla/glasstube
+
+## Features
+
+- Follow channels by handle, channel URL, ID or RSS URL. Videos pages are the
+  primary source, with RSS as a fallback. Subscriptions and history stay local.
+- The main feed is chronological. Recommendations and Discover are off by
+  default, including when upgrading from older versions. Optional discovery
+  can be enabled in Settings, with topic filters and a written interests profile.
+- Shorts are excluded using definite watch-page metadata. Unverified items are
+  kept out. Search, channel archives and the feed paginate as you scroll.
+- Search supports normal phrases and ytsearch: / ytsearch10: input, with ten
+  verified results per page. Read public comments without signing in.
+- AetherEngine plays separate YouTube video/audio tracks through an on-device
+  DASH manifest. Maximum quality is selectable from 360p through 2160p, subject
+  to source availability. The default is 1080p.
+- Native glass controls, portrait/landscape video, speed, seeking, resume,
+  a mini-player, background audio and system Now Playing controls.
+- Swipe horizontally anywhere on the video to seek. Move your finger vertically
+  while scrubbing for finer control. Double-tap either side for ten seconds,
+  double-tap the center to play/pause, swipe down to minimize, pinch to fit/fill.
+- Picture in Picture uses AetherEngine's existing native video output, without
+  a second player or a lower-quality handoff stream.
+- Bounded buffering, signed-URL refresh and limited recovery attempts. Optional
+  automatic quality reduction preserves position and stops retry loops.
+- Watch Later, Continue Watching, history and local video/audio imports. Imported
+  files continue to resolve when iOS changes the app's container during updates.
+- Optional SponsorBlock sponsor skipping with Undo. Off by default.
+- Block channels, hide videos, and reverse those decisions in Settings. A
+  conservative metadata filter can hide explicitly disclosed AI-generated video
+  or narration. It is not a trained audiovisual classifier and cannot identify
+  undisclosed synthetic content reliably.
+
+## Build and test
+
+Use a Mac with Xcode 27.2 or later and its iOS platform support. Python 3 is
+needed only to regenerate the project; it is not embedded in the app.
+
+```sh
+git clone https://github.com/mannanshukla/glasstube.git
+cd glasstube
+python3 scripts/generate-project.py
+swift test
+```
+
+Open GlassTube.xcodeproj. In Signing & Capabilities, choose your own team and
+an available bundle identifier. Select the connected iPhone and Run. Developer
+Mode and developer-app trust must be enabled on the phone. Personal Team
+provisioning is temporary and needs renewal through Xcode.
+
+Simulator build (choose an installed simulator in Xcode):
+
+```sh
+xcodebuild -project GlassTube.xcodeproj -scheme GlassTube \
+    -destination 'generic/platform=iOS Simulator' \
+    -derivedDataPath build/DerivedData CODE_SIGNING_ALLOWED=NO build
+```
+
+The project intentionally has no signing team configured. Regenerating it
+resets project edits; pass DEVELOPMENT_TEAM and PRODUCT_BUNDLE_IDENTIFIER to
+xcodebuild, or select them again in Xcode. Package.resolved pins dependencies.
+The repository contains no personal subscription list, device data or binaries.
+
+## Architecture
+
+App/Core: models, YouTube page parsing, caches, feed/discovery policy, local
+recommendation ranking, watch accounting, content filtering and SponsorBlock.
+App/Views: native SwiftUI screens and UIKit gesture/menu bridges.
+MediaEngine: AetherEngine 7.77.0 and one process-lifetime engine, with short-lived
+session wrappers. Video hosts attach only when visible with nonzero bounds.
+PlaybackController/PlaybackSession: playback, history, audio-session lifecycle,
+remote commands, sponsor skips and recovery.
+MediaManifestServer: bounded loopback-only HTTP server on the iPhone, serving
+small DASH manifests. Media streams come directly from their origin. Nothing
+runs on a companion computer.
+StreamResolver: on-device YouTubeKit extraction and expiring signed-URL cache.
+Vendor/YouTubeKit: MIT source with documented local fixes and yt-dlp EJS 0.8.0.
+YouTube initializers explicitly use local extraction; Python yt-dlp and remote
+extractor services are not used.
+
+## Privacy and storage
+
+Subscriptions, saved items, history, settings, interests and imported files live
+in Application Support/GlassTube. No GlassTube account, analytics SDK or remote
+inference service. Content requests go to YouTube and media/thumbnail origins;
+SponsorBlock requests go to its service only when enabled. Discovery uses
+prewritten public topic queries; raw interests/history are not sent as prompts.
+Optional ranking uses Apple's on-device NaturalLanguage embeddings with a
+lexical fallback. It is not a generative model.
+
+Disposable caches are bounded: metadata 300 entries (fresh 24 hours, usable for
+7 days during failures), first search pages 20 queries (1 hour), first comment
+pages 30 videos (10 minutes), discovery 10 snapshots of at most 300 videos
+(6 hours), player JavaScript 3 exact versions (30 days), resolved URLs 12 in
+memory (15 minutes maximum, with an expiry safety margin). Feed persistence is
+limited to 100 uploads per channel and history to 150 entries.
+
+Requests are paced. HTTP 429 pauses further YouTube requests, honors Retry-After
+or uses a 15-minute cooldown, and persists across restarts. Already verified
+metadata can still be reused. Clearing caches does not erase a server cooldown.
+
+## Limits
+
+This is an early, unofficial client for public, signed-out content. YouTube can
+change its interfaces or limit requests. No sign-in, account-dependent videos,
+YouTube downloading, comment posting or nested replies. Cached listings are
+not downloaded media. Feed refresh may pause while YouTube rate-limits access.
+
+Background audio and PiP depend on the media, iOS and network. See VERIFICATION.txt
+for the distinction between implemented features and checks actually completed.
+The six-cycle memory audit is recorded in MEMORY_AUDIT.txt, not a guarantee of
+leak-free operation under every workload.
+
+## Debug checks
+
+Debug builds support --open-video HTTPS_URL, --check-channel HANDLE and
+--skip-refresh. Diagnostics in Documents contain positions, codecs, counts and
+errors, not media URLs. Simulator --audit-playback VIDEO_ID runs six open/stop
+cycles and checks weak ownership. --import-subscriptions reads an explicitly
+provided Documents/SubscriptionImport.json; batches are validated and idempotent.
+Release builds omit these entry points. No personal import file is bundled.
+
+## Dependencies
+
+AetherEngine 7.77.0: https://github.com/superuser404notfound/AetherEngine
+FFmpegBuild: https://github.com/superuser404notfound/FFmpegBuild
+YouTubeKit: https://github.com/alexeichhorn/YouTubeKit
+yt-dlp EJS: https://github.com/yt-dlp/ejs
+SponsorBlock: https://sponsor.ajay.app
+Apple NaturalLanguage: https://developer.apple.com/documentation/naturallanguage
+
+GlassTube source is MIT licensed. Third-party code keeps its own licenses;
+see THIRD_PARTY_NOTICES.txt and Vendor/YouTubeKit/LOCAL_CHANGES.txt.

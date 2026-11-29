@@ -1,0 +1,13 @@
+build/
+.build/
+.swiftpm/
+xcuserdata/
+.DS_Store
+.env
+.env.*
+*.mobileprovision
+*.p12
+*.p8
+*.xcuserstate
+*.ipa
+*.dSYM/

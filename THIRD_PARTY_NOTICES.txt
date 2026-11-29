@@ -1,0 +1,37 @@
+Third-party notices
+
+AetherEngine 7.77.0
+Copyright (C) 2026 Vincent Herbst.
+GNU LGPL version 3 with the upstream Apple Store / DRM Exception.
+Unmodified source: https://github.com/superuser404notfound/AetherEngine/tree/7.77.0
+License: https://github.com/superuser404notfound/AetherEngine/blob/7.77.0/LICENSE
+A copy is retained in Licenses/AetherEngine.txt. The app uses its native API;
+optional codec traits are disabled. AetherEngine and its transitive libraries
+are fetched by Swift Package Manager, not vendored in this repository.
+
+FFmpegBuild 3.19.3 and transitive media libraries
+Source, build scripts, component attribution and corresponding licenses:
+https://github.com/superuser404notfound/FFmpegBuild/tree/3.19.3
+https://github.com/superuser404notfound/LibDovi
+https://github.com/superuser404notfound/SMBClient
+Exact resolved revisions are recorded in the Xcode Package.resolved file.
+Distributors of compiled binaries must retain the corresponding component
+notices and provide source/relinking materials required by those licenses.
+
+YouTubeKit
+MIT license; copyright and full license in Vendor/YouTubeKit/LICENSE.
+Upstream revision and local modifications: Vendor/YouTubeKit/LOCAL_CHANGES.txt.
+JavaScript resources retain their original notices, including yt-dlp EJS's
+Unlicense and the Meriyah parser's license.
+
+SponsorBlock
+Optional API: https://sponsor.ajay.app
+No SponsorBlock client code is vendored.
+
+Website demonstration footage and frame
+Actual app screenshots display demonstration footage and thumbnails from NASA's
+Image and Video Library, including Earth from Space in 4K, Expedition 65 Edition.
+https://images.nasa.gov/details/jsc2022m000172_Earth_in_4K_Expedition_65_Edition
+The iPhone frame was supplied by the project owner and its checkerboard was
+removed with image_gen. Provenance and prompt: docs/assets/README.txt.
+NASA and Apple are not affiliated with GlassTube.

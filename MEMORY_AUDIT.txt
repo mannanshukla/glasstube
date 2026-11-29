@@ -1,0 +1,34 @@
+GlassTube 0.4 memory audit — November 29, 2026
+
+Six repeated YouTube open/play/stop cycles in the iOS 27.2 arm64 simulator.
+All tracked session, MediaEngine wrapper, PiP wrapper and retained video-view
+weak references released after every cycle. AetherEngine itself is deliberately
+retained once for the process; this follows its single-engine lifecycle design.
+
+  Cycle  Playing MiB   Stopped MiB   Tracked objects released
+     1       184.97         75.52      yes
+     2       136.99         81.28      yes
+     3       159.11         81.16      yes
+     4        97.50         80.94      yes
+     5        82.94         80.99      yes
+     6        87.78         80.68      yes
+
+The stopped footprint settled at approximately 81 MiB. These samples do not
+show continuing growth over the six cycles. They do not prove absence of all
+leaks, and are not physical iPhone memory measurements.
+
+The app cancels timers/tasks and detaches the video view on stop. Session owner
+tokens protect a new session from an outgoing session's teardown. The loopback
+manifest server keeps at most four manifests and eight active connections;
+headers, response size and timeouts are bounded. The configured Aether cache
+budget is 128 MiB, with a 192 MiB hard disk cap and a free-space reserve.
+Metadata, scripts, stream URLs, discovery and persisted feed/history also have
+explicit limits. Media caching is disposable, not a download feature.
+
+Evidence: build/aether-memory-audit.json. Build evidence and device diagnostics
+are intentionally excluded from the public repository.
+
+Limits: short repeated playback, not a long soak test. Floating PiP was not
+started in the simulator because AVKit reports it unsupported. Hardware PiP
+transitions, uncached extraction peaks and large-library long sessions require
+further profiling. No new malloc leak-scanner result is claimed for this version.
