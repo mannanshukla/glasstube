@@ -11,7 +11,8 @@ Source: https://github.com/mannanshukla/glasstube
 
 - Follow channels by handle, channel URL, ID or RSS URL. Videos pages bootstrap
   compact channel JSON requests, with RSS as a fallback. Subscriptions and
-  history stay local.
+  history stay local. Channel pictures load as rows appear, use small cached
+  images, and keep initials as a fallback.
 - The main feed is chronological. Recommendations and Discover are off by
   default, including when upgrading from older versions. Optional discovery
   can be enabled in Settings, with topic filters and a written interests profile.
@@ -27,6 +28,8 @@ Source: https://github.com/mannanshukla/glasstube
 - Native glass controls, portrait/landscape video, speed, seeking, resume,
   a mini-player, background audio and system Now Playing controls.
 - Tap to hide or reveal all player text and controls, including while paused.
+  Portrait video stays centered independently of the controls. Landscape uses
+  one slim timeline, with speed and current quality in the playback menu.
   The compact landscape title opens full video details when tapped.
 - Swipe horizontally anywhere on the video to seek. Move your finger vertically
   while scrubbing for finer control. Double-tap either side for ten seconds,

@@ -200,6 +200,52 @@ final class DiscoveryTests: XCTestCase {
         XCTAssertEqual(result.feed.continuation?.pending.map(\.id), [feed.videos[2].id])
     }
 
+    func testChannelAvatarBackfillsFromCompactResponseAndCachesProfile() async throws {
+        let directory = temporary(); defer { try? FileManager.default.removeItem(at: directory) }
+        let context = ChannelBrowseContext(clientVersion: "test", params: "videos")
+        LocalCache(directory: directory.appendingPathComponent("Channels")).write(
+            ParsedFeed(channel: Channel(id: id, name: "Existing"), videos: [], browseContext: context), key: id, ttl: 900)
+        let root: [String: Any] = ["metadata": ["channelMetadataRenderer": ["externalId": id, "title": "Creator", "avatar": ["thumbnails": [["url": "https://yt3.googleusercontent.com/avatar=s900-c-k-c0x00ffffff-no-rj"]]]]]]
+        let bytes = try JSONSerialization.data(withJSONObject: root)
+        var calls = 0
+        StubProtocol.respond = { request in
+            calls += 1
+            XCTAssertEqual(request.url?.path, "/youtubei/v1/browse")
+            XCTAssertEqual(request.httpMethod, "POST")
+            XCTAssertTrue(URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems?.first(where: { $0.name == "fields" })?.value?.contains("avatar(thumbnails(url))") == true)
+            return (200, bytes)
+        }
+        let service = self.service(directory)
+        let profile = try await service.channelProfile(id)
+        XCTAssertEqual(profile.avatarURL?.absoluteString, "https://yt3.googleusercontent.com/avatar=s160-c-k-c0x00ffffff-no-rj")
+        XCTAssertEqual(profile.name, "Creator")
+        let cached = try await self.service(directory).channelProfile(id)
+        XCTAssertEqual(cached.avatarURL, profile.avatarURL); XCTAssertEqual(calls, 1)
+    }
+
+    func testAvatarMigrationAndRSSRefreshKeepExistingPictureAndFollowDate() throws {
+        var channel = try JSONDecoder().decode(Channel.self, from: Data(#"{"id":"test","name":"Before","addedAt":100}"#.utf8))
+        XCTAssertNil(channel.avatarURL)
+        let addedAt = channel.addedAt
+        channel.updateProfile(from: Channel(id: "test", name: "Updated", avatarURL: URL(string: "https://yt3.googleusercontent.com/profile=s160")))
+        let avatar = channel.avatarURL
+        channel.updateProfile(from: Channel(id: "test", name: "RSS name"))
+        XCTAssertEqual(channel.avatarURL, avatar); XCTAssertEqual(channel.addedAt, addedAt)
+        XCTAssertEqual(channel.name, "RSS name")
+        channel.updateProfile(from: Channel(id: "another", name: "Wrong channel"))
+        XCTAssertEqual(channel.name, "RSS name")
+        XCTAssertEqual(try JSONDecoder().decode(Channel.self, from: JSONEncoder().encode(channel)), channel)
+    }
+
+    func testChannelAvatarRejectsUnexpectedHostsAndInsecureURLs() throws {
+        for url in ["http://yt3.googleusercontent.com/avatar=s900", "https://yt3.googleusercontent.com.attacker.test/avatar=s900"] {
+            let root: [String: Any] = ["metadata": ["channelMetadataRenderer": ["externalId": id, "title": "Creator", "avatar": ["thumbnails": [["url": url]]]]]]
+            let data = try JSONSerialization.data(withJSONObject: root)
+            let page = try YouTubePages.channelResponse(data, expectedID: id, context: ChannelBrowseContext(clientVersion: "test", params: "videos"))
+            XCTAssertNil(page.channel.avatarURL)
+        }
+    }
+
     func testFailedShortVerificationStaysRetryableWithoutShowingTheVideo() async throws {
         let directory = temporary(); defer { try? FileManager.default.removeItem(at: directory) }
         StubProtocol.respond = { _ in throw URLError(.notConnectedToInternet) }

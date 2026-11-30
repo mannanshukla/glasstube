@@ -25,7 +25,7 @@ actor YouTubeService {
         let items = "contents(continuationItemRenderer(continuationEndpoint(continuationCommand(token))),richItemRenderer(content(\(videos))))"
         let tabs = "tabs(tabRenderer(title,selected,endpoint(browseEndpoint(browseId,params)),content(richGridRenderer(\(items)))))"
         var url = URLComponents(string: "https://www.youtube.com/youtubei/v1/browse")!
-        url.queryItems = [URLQueryItem(name: "prettyPrint", value: "false"), URLQueryItem(name: "fields", value: "metadata(channelMetadataRenderer(externalId,title)),contents(twoColumnBrowseResultsRenderer(\(tabs)))")]
+        url.queryItems = [URLQueryItem(name: "prettyPrint", value: "false"), URLQueryItem(name: "fields", value: "metadata(channelMetadataRenderer(externalId,title,avatar(thumbnails(url)))),contents(twoColumnBrowseResultsRenderer(\(tabs)))")]
         return url.url!
     }()
     private let session: URLSession
@@ -36,6 +36,7 @@ actor YouTubeService {
     private let channelCache: LocalCache
     private let playlistCache: LocalCache
     private let scheduler: RequestScheduler
+    private let profileWork = SharedWork<Channel>()
     private(set) var cooldownUntil: Date?
     private var pages: [String: (html: String, date: Date)] = [:]
 
@@ -132,6 +133,14 @@ actor YouTubeService {
 
     func feed(channelID: String, force: Bool = false, priority: RequestPriority = .interactive) async throws -> ParsedFeed {
         try await feed(channelID: channelID, pageHTML: nil, force: force, priority: priority)
+    }
+
+    func channelProfile(_ id: String) async throws -> Channel {
+        if let cached = channelCache.read(id, as: ParsedFeed.self), cached.value.channel.avatarURL != nil,
+           Date().timeIntervalSince(cached.savedAt) < 7 * 86400 { return cached.value.channel }
+        return try await profileWork.value(for: id) {
+            try await self.feed(channelID: id, force: true, priority: .background).channel
+        }
     }
 
     private func feed(channelID: String, pageHTML: String?, force: Bool = false, priority: RequestPriority = .interactive) async throws -> ParsedFeed {

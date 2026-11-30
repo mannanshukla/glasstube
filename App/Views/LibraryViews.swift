@@ -25,7 +25,7 @@ struct ChannelsView: View {
                     }.refreshable { await library.refresh() }.navigationTitle(channel.name).navigationBarTitleDisplayMode(.inline)
                 } label: {
                     HStack(spacing: 14) {
-                        Text(String(channel.name.prefix(1))).font(.title2.weight(.medium)).frame(width: 48, height: 48).foregroundStyle(.secondary).background(.quaternary, in: .circle)
+                        ChannelAvatar(channel: channel)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(channel.name).font(.headline)
                             Text("\(library.data.feed.filter { $0.channelID == channel.id }.count) videos").font(.caption).foregroundStyle(.secondary)
@@ -36,6 +36,33 @@ struct ChannelsView: View {
             }
         }
         .refreshable { await library.refresh() }
+    }
+}
+
+struct ChannelAvatar: View {
+    @Environment(LibraryStore.self) private var library
+    let channel: Channel
+    @State private var bitmap: UIImage?
+    var body: some View {
+        ZStack {
+            Circle().fill(.quaternary)
+            if let bitmap { Image(uiImage: bitmap).resizable().scaledToFill() }
+            else { Text(String(channel.name.prefix(1))).font(.title2.weight(.medium)).foregroundStyle(.secondary) }
+        }.frame(width: 48, height: 48).clipShape(.circle).accessibilityHidden(true)
+            .task(id: channel.id) { await library.loadAvatar(channel.id) }
+            .task(id: channel.avatarURL) {
+                bitmap = nil
+                guard let url = channel.avatarURL else { return }
+                do {
+                    if let cached = await ThumbnailPipeline.shared.cachedImage(at: url, pixels: 160) {
+                        try Task.checkCancellation(); bitmap = cached; return
+                    }
+                    try await Task.sleep(for: .milliseconds(120))
+                    let image = try await ThumbnailPipeline.shared.image(at: url, pixels: 160)
+                    try Task.checkCancellation(); bitmap = image
+                } catch { }
+            }
+            .onDisappear { bitmap = nil }
     }
 }
 
@@ -224,7 +251,7 @@ struct SettingsView: View {
                         }
                     }.disabled(clearingCache)
                 }
-                Section("GlassTube 0.5.0") {
+                Section("GlassTube 0.5.1") {
                     NavigationLink("Open-source credits") { CreditsView() }
                 }
             }

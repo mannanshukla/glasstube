@@ -32,51 +32,30 @@ struct PlayerView: View {
                             header(landscape: true).padding(.horizontal, 20).padding(.top, 8)
                             Spacer()
                             VStack(spacing: 8) { sponsorNotice; transport(compact: true) }
-                                .padding(.horizontal, 18).padding(.vertical, 10)
-                                .background(.ultraThinMaterial, in: .rect(cornerRadius: 22))
                                 .padding(.horizontal, 24).padding(.bottom, 8)
                         }
                         .opacity(showControls ? 1 : 0)
                         .allowsHitTesting(showControls)
                         .accessibilityHidden(!showControls)
                 } else {
+                    // Position against the entire screen, independently of the
+                    // unequal header/details heights and safe-area insets.
+                    let centerY = (geometry.size.height + geometry.safeAreaInsets.bottom - geometry.safeAreaInsets.top) / 2
+                    let videoHeight = geometry.size.width * 9 / 16
+                    let detailsHeight = max(0, geometry.size.height - centerY - videoHeight / 2 - 20)
+                    video.frame(width: geometry.size.width, height: videoHeight)
+                        .position(x: geometry.size.width / 2, y: centerY)
                     VStack(spacing: 0) {
                         header(landscape: false).padding(.horizontal, 20).padding(.top, 8)
-                            .opacity(showControls ? 1 : 0)
-                            .allowsHitTesting(showControls)
-                            .accessibilityHidden(!showControls)
-                        Spacer(minLength: 12)
-                        video.aspectRatio(16 / 9, contentMode: .fit)
-                        Spacer(minLength: 20)
-                        VStack(alignment: .leading, spacing: 20) {
-                            Button { details = true } label: {
-                                HStack(alignment: .top) {
-                                    VStack(alignment: .leading, spacing: 7) {
-                                        Text(session.video.title).font(.title3.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading)
-                                        Text(session.video.channelName).font(.subheadline).foregroundStyle(.secondary)
-                                    }.frame(maxWidth: .infinity, alignment: .leading)
-                                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).padding(.top, 7)
-                                }
-                            }.buttonStyle(.plain).accessibilityLabel("Video details, \(session.video.title)")
-                            sponsorNotice
-                            transport(compact: false)
-                            HStack {
-                                speedMenu
-                                Spacer()
-                                if session.video.isYouTube {
-                                    Button { comments = true } label: { Image(systemName: "text.bubble").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Comments")
-                                }
-                                Spacer()
-                                if playback.queue != nil {
-                                    Button { showingQueue = true } label: { Image(systemName: "list.bullet").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Play Queue")
-                                }
-                                Button { library.toggleSaved(session.video) } label: { Image(systemName: library.data.saved.contains(where: { $0.id == session.video.id }) ? "bookmark.fill" : "bookmark").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Watch Later")
-                            }
-                        }.padding(.horizontal, 24).padding(.bottom, 28)
-                            .opacity(showControls ? 1 : 0)
-                            .allowsHitTesting(showControls)
-                            .accessibilityHidden(!showControls)
+                        Spacer(minLength: 0)
+                        ScrollView {
+                            portraitControls.frame(minHeight: detailsHeight, alignment: .bottom)
+                        }.scrollBounceBehavior(.basedOnSize).scrollIndicators(.hidden)
+                            .frame(height: detailsHeight)
                     }
+                    .opacity(showControls ? 1 : 0)
+                    .allowsHitTesting(showControls)
+                    .accessibilityHidden(!showControls)
                 }
                 if let error = session.message ?? session.engine.error, !session.opening {
                     VStack(spacing: 16) {
@@ -113,6 +92,33 @@ struct PlayerView: View {
         .sheet(isPresented: $addingToPlaylist) { AddToPlaylistSheet(video: session.video) }
         .sheet(isPresented: $showingQueue) { PlaybackQueueView() }
         .alert("Play Queue", isPresented: Binding(get: { playback.queueError != nil && !showingQueue }, set: { if !$0 { playback.queueError = nil } })) { Button("OK") { playback.queueError = nil } } message: { Text(playback.queueError ?? "") }
+    }
+    private var portraitControls: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Button { details = true } label: {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(session.video.title).font(.title3.weight(.semibold)).lineLimit(3).multilineTextAlignment(.leading)
+                        Text(session.video.channelName).font(.subheadline).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary).padding(.top, 7)
+                }
+            }.buttonStyle(.plain).accessibilityLabel("Video details, \(session.video.title)")
+            sponsorNotice
+            transport(compact: false)
+            HStack {
+                speedMenu
+                Spacer()
+                if session.video.isYouTube {
+                    Button { comments = true } label: { Image(systemName: "text.bubble").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Comments")
+                }
+                Spacer()
+                if playback.queue != nil {
+                    Button { showingQueue = true } label: { Image(systemName: "list.bullet").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Play Queue")
+                }
+                Button { library.toggleSaved(session.video) } label: { Image(systemName: library.data.saved.contains(where: { $0.id == session.video.id }) ? "bookmark.fill" : "bookmark").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Watch Later")
+            }
+        }.padding(.horizontal, 24).padding(.bottom, 20)
     }
     private var video: some View {
         ZStack {
@@ -163,7 +169,7 @@ struct PlayerView: View {
         UIAction(title: title, image: symbol.flatMap { UIImage(systemName: $0) }, attributes: attributes, state: selected ? .on : .off) { _ in perform() }
     }
     private var optionsMenu: UIMenu {
-        var items: [UIMenuElement] = []
+        var items: [UIMenuElement] = [UIMenu(title: "Speed · \(session.speed.formatted())×", image: UIImage(systemName: "speedometer"), children: speedActions)]
         if playback.queue != nil {
             items.append(action("Play Queue", symbol: "list.bullet") { showingQueue = true })
             items.append(action("Previous Video", symbol: "backward.end.fill", attributes: playback.canGoPrevious && !playback.advancing ? [] : .disabled) { playback.previous() })
@@ -171,7 +177,7 @@ struct PlayerView: View {
         }
         items.append(action("Add to Playlist", symbol: "text.badge.plus") { addingToPlaylist = true })
         if session.video.isYouTube {
-            items.append(UIMenu(title: "Quality", children: [360, 720, 1080, 1440, 2160].map { resolution in
+            items.append(UIMenu(title: session.displayQuality.isEmpty ? "Quality" : "Quality · \(session.displayQuality)", children: [360, 720, 1080, 1440, 2160].map { resolution in
                 action("\(resolution)p", selected: library.data.preferredResolution == resolution) {
                     library.setResolution(resolution); playback.retry(library: library)
                 }
@@ -182,6 +188,8 @@ struct PlayerView: View {
                 library.setSponsorBlock(enabled); session.configureSponsorBlock(enabled)
             })
             if !session.sponsorStatus.isEmpty { items.append(action(session.sponsorStatus, attributes: .disabled) {}) }
+        } else if !session.displayQuality.isEmpty {
+            items.append(action("Quality · \(session.displayQuality)", attributes: .disabled) {})
         }
         items.append(action("Video Details", symbol: "info.circle") { details = true })
         items.append(action(library.data.saved.contains(where: { $0.id == session.video.id }) ? "Remove from Watch Later" : "Watch Later", symbol: "bookmark") { library.toggleSaved(session.video) })
@@ -208,32 +216,41 @@ struct PlayerView: View {
     }
     private var speedMenu: some View {
         PlayerMenuButton(title: "\(session.speed.formatted())×", accessibilityLabel: "Playback speed", menu: {
-            UIMenu(children: [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map { speed in
-                action("\(speed.formatted())×", selected: session.speed == speed) { session.setSpeed(speed) }
-            })
+            UIMenu(children: speedActions)
         }, presentationChanged: { menuChanged("speed", presented: $0) }).frame(width: 58, height: 40)
     }
-    private func transport(compact: Bool) -> some View {
-        VStack(spacing: 4) {
-            Slider(value: Binding(get: { seeking ? seekPosition : min(session.position, max(1, session.duration)) }, set: { seekPosition = $0; if !seeking { session.seek($0) } }), in: 0...max(1, session.duration)) { editing in
-                if editing { seekPosition = session.position }
-                seeking = editing
-                if !editing { session.seek(seekPosition) }
-            }.disabled(!session.loaded || session.duration <= 0).accessibilityLabel("Playback position")
-                .accessibilityAdjustableAction { direction in
-                    switch direction {
-                    case .increment: session.seek(session.position + 15)
-                    case .decrement: session.seek(session.position - 15)
-                    @unknown default: break
-                    }
+    private var speedActions: [UIMenuElement] {
+        [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2].map { speed in
+            action("\(speed.formatted())×", selected: session.speed == speed) { session.setSpeed(speed) }
+        }
+    }
+    private var timelineSlider: some View {
+        Slider(value: Binding(get: { seeking ? seekPosition : min(session.position, max(1, session.duration)) }, set: { seekPosition = $0; if !seeking { session.seek($0) } }), in: 0...max(1, session.duration)) { editing in
+            if editing { seekPosition = session.position }
+            seeking = editing
+            if !editing { session.seek(seekPosition) }
+        }.disabled(!session.loaded || session.duration <= 0).accessibilityLabel("Playback position")
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: session.seek(session.position + 15)
+                case .decrement: session.seek(session.position - 15)
+                @unknown default: break
                 }
-            HStack { Text((seeking ? seekPosition : session.position).playbackTime); Spacer(); Text(session.duration.playbackTime) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            if compact {
-                HStack {
-                    speedMenu
-                    Spacer()
-                    if !session.displayQuality.isEmpty { Text(session.displayQuality).font(.caption.weight(.medium)).foregroundStyle(.secondary) }
-                }
+            }
+    }
+    @ViewBuilder private func transport(compact: Bool) -> some View {
+        if compact {
+            HStack(spacing: 12) {
+                Text((seeking ? seekPosition : session.position).playbackTime).foregroundStyle(.secondary)
+                timelineSlider
+                Text(session.duration.playbackTime).foregroundStyle(.secondary)
+            }.font(.caption.monospacedDigit()).frame(minHeight: 44)
+                .padding(.horizontal, 16)
+                .background(.ultraThinMaterial, in: .capsule)
+        } else {
+            VStack(spacing: 4) {
+                timelineSlider
+                HStack { Text((seeking ? seekPosition : session.position).playbackTime); Spacer(); Text(session.duration.playbackTime) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
         }
     }

@@ -45,6 +45,7 @@ final class LibraryStore {
     @ObservationIgnored private var rankingTask: Task<Void, Never>?
     @ObservationIgnored private var additions: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var paginationTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var avatarAttempts: [String: Date] = [:]
     private var canSave = true
 
     init() {
@@ -95,6 +96,21 @@ final class LibraryStore {
 
     func isVisible(_ video: Video) -> Bool { ContentFilter.hiddenReason(video, library: data) == nil }
     func visible(_ videos: [Video]) -> [Video] { videos.filter(isVisible) }
+
+    func loadAvatar(_ id: String) async {
+        guard let channel = data.channels.first(where: { $0.id == id }), channel.avatarURL == nil,
+              avatarAttempts[id].map({ Date().timeIntervalSince($0) >= 300 }) ?? true else { return }
+        do {
+            // Cancel rows scrolled past before they start a metadata request.
+            try await Task.sleep(for: .milliseconds(200))
+            let profile = try await service.channelProfile(id)
+            try Task.checkCancellation()
+            avatarAttempts[id] = Date()
+            guard let index = data.channels.firstIndex(where: { $0.id == id }) else { return }
+            data.channels[index].updateProfile(from: profile); persist()
+        } catch is CancellationError { }
+        catch { avatarAttempts[id] = Date() }
+    }
 
     func playlist(_ id: String) -> SavedPlaylist? { data.playlists.first { $0.id == id } }
     @discardableResult func createPlaylist(_ name: String, video: Video? = nil) -> String? {
@@ -346,7 +362,7 @@ final class LibraryStore {
         data.feed += isPage ? ordered : Array(ordered.prefix(100))
         data.feed.sort { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
         continuations[feed.channel.id] = feed.continuation; cursorLoaded.insert(feed.channel.id)
-        if let index = data.channels.firstIndex(where: { $0.id == feed.channel.id }) { data.channels[index].name = feed.channel.name }
+        if let index = data.channels.firstIndex(where: { $0.id == feed.channel.id }) { data.channels[index].updateProfile(from: feed.channel) }
     }
 
     func hasMoreUploads(_ channelID: String) -> Bool { !cursorLoaded.contains(channelID) || continuations[channelID] != nil }

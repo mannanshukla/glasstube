@@ -1,3 +1,48 @@
+GlassTube 0.5.1 — player layout and channel photos, November 29, 2026
+
+  Portrait video is centered against the screen, independently of the header,
+  title, controls and asymmetric safe areas. Details scroll within the space
+  below the picture when needed. Hiding controls keeps the picture in place.
+  Landscape has a single 44pt timeline row. Speed and current quality appear
+  in the native playback menu; the portrait speed shortcut remains available.
+
+  Channel metadata now includes profile images. Existing saved channels migrate
+  without losing subscriptions or follow dates. Normal feed refresh updates
+  profiles; visible rows backfill missing images through shared, background-
+  priority requests. Images use 160px CDN URLs and the existing bounded thumbnail
+  cache. Scrolling cancels row work; errors retain the initials fallback and
+  use a five-minute retry delay. RSS fallback preserves an existing photo.
+
+  78 core tests pass. New checks cover old-library decoding and preservation,
+  compact browse-response image parsing, cache reuse across service restarts,
+  and rejecting insecure or lookalike CDN hosts. Simulator Debug and signed
+  iPhone Release builds succeeded; the signed app passed codesign verification.
+  Native Device Hub checks confirmed portrait centering, tap-to-hide while
+  paused, rotation, the slim landscape timeline, menu speed selection (1x to
+  1.25x and back), current local-media quality, and return to the library.
+  Actual NASA, NASA Goddard and NASA JPL photos rendered in the channel circles.
+  Playback progressed to 0:46 using a local NASA film before being paused.
+
+  Release 0.5.1, bundle build 9, installed and launched on the physical iPhone.
+  The installed version was independently queried. Before the first launch,
+  the complete decoded library matched its fresh backup: 72 subscriptions,
+  333 feed entries, 8 history records and 1 imported file, including all other
+  saved fields and settings. Private device backups remain ignored under build/.
+
+  Website feed, channel and portrait/landscape player screenshots were captured
+  in a separate simulator containing only public NASA demonstration content.
+  The 1200 x 630 OG image was regenerated from those real screenshots. Image
+  sizes, local asset references, unique HTML IDs and matching portrait frame
+  geometry passed checks. Existing responsive CSS and frame coordinates remain
+  unchanged. The final OG composition was visually inspected. Website copy now
+  includes playlists, channel pictures, the player layout and HackerTube.
+
+  Evidence: build/player-layout-core-tests.log, player-layout-simulator-build.log,
+  player-layout-device-build.log, player-layout-device-install.json,
+  player-layout-installed-app.json, player-layout-device-launch.json,
+  player-layout-library-preservation.json and player-layout-site-checks.json.
+  Screenshot source details are in docs/assets/README.txt.
+
 GlassTube 0.5.0 — playlists and HackerTube, November 29, 2026
 
   Local playlists support creation, rename, adding/removing videos and reordering.

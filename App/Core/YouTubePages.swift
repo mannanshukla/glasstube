@@ -126,12 +126,19 @@ enum YouTubePages {
     }
     private static func channel(_ root: [String: Any], expectedID: String, clientVersion: String?) throws -> ParsedFeed {
         guard let meta = objects(root, key: "channelMetadataRenderer").first, meta["externalId"] as? String == expectedID else { throw GlassTubeError.message("That YouTube channel couldn’t be found.") }
+        let thumbnails = (meta["avatar"] as? [String: Any])?["thumbnails"] as? [[String: Any]] ?? []
+        let avatar = thumbnails.compactMap { item -> URL? in
+            guard let text = item["url"] as? String, let url = URL(string: text), url.scheme == "https" else { return nil }
+            guard ["yt3.googleusercontent.com", "yt3.ggpht.com"].contains(url.host?.lowercased() ?? "") else { return nil }
+            // Channel metadata advertises a 900px image; a 48pt circle only needs 160px.
+            return URL(string: text.replacingOccurrences(of: #"=s\d+(?=-|$)"#, with: "=s160", options: .regularExpression))
+        }.first
+        let channel = Channel(id: expectedID, name: meta["title"] as? String ?? "Channel", avatarURL: avatar)
         let tabs = objects(root, key: "tabRenderer")
         guard let videosTab = tabs.first(where: { ($0["title"] as? String)?.lowercased() == "videos" }) else {
-            return ParsedFeed(channel: Channel(id: expectedID, name: meta["title"] as? String ?? "Channel"), videos: [])
+            return ParsedFeed(channel: channel, videos: [])
         }
         guard videosTab["selected"] as? Bool == true, videosTab["content"] != nil else { throw GlassTubeError.message("YouTube didn’t return this channel’s uploads. Try again shortly.") }
-        let channel = Channel(id: expectedID, name: meta["title"] as? String ?? "Channel")
         let videos = self.videos(in: videosTab["content"] ?? [:]).map { video in
             var result = video; result.channelID = expectedID; result.channelName = channel.name; return result
         }

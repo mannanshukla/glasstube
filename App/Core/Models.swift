@@ -4,7 +4,14 @@ struct Channel: Identifiable, Codable, Hashable, Sendable {
     let id: String
     var name: String
     var addedAt = Date()
+    var avatarURL: URL?
     var url: URL { URL(string: "https://www.youtube.com/channel/\(id)")! }
+
+    mutating func updateProfile(from channel: Channel) {
+        guard channel.id == id else { return }
+        name = channel.name
+        if let avatar = channel.avatarURL { avatarURL = avatar }
+    }
 }
 
 struct Video: Identifiable, Codable, Hashable, Sendable {
