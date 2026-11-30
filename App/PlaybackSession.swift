@@ -50,6 +50,7 @@ final class PlaybackSession {
         savePosition()
         requestID = UUID(); recoveryTask?.cancel(); recoveryTask = nil
         sponsorTask?.cancel(); segments = []; ignored = []; skipped = nil; sponsorStatus = ""
+        engine.setPreciseTiming(false)
         reserveBandwidth(false)
         engine.setPaused(true)
         self.video = video; media = nil; opening = true; reconnecting = false
@@ -121,6 +122,7 @@ final class PlaybackSession {
 
     func configureSponsorBlock(_ enabled: Bool) {
         sponsorTask?.cancel(); segments = []; ignored = []; skipped = nil
+        engine.setPreciseTiming(false)
         guard enabled, video.isYouTube else { sponsorStatus = ""; return }
         sponsorStatus = "Checking sponsor segments…"
         sponsorTask = Task { [weak self, id = video.id] in
@@ -129,6 +131,7 @@ final class PlaybackSession {
                 try Task.checkCancellation()
                 guard let self, !self.closed else { return }
                 self.segments = segments
+                self.engine.setPreciseTiming(!segments.isEmpty)
                 self.sponsorStatus = segments.isEmpty ? "No sponsor segments reported" : "Sponsor skipping on"
             } catch is CancellationError { }
             catch { self?.sponsorStatus = "SponsorBlock unavailable" }
@@ -146,7 +149,7 @@ final class PlaybackSession {
             seek(segment.end)
         }
         if let skipped, position > skipped.end + 8 { self.skipped = nil }
-        if loaded, progress.seconds > 0, Date().timeIntervalSince(lastSave) > 15 { savePosition() }
+        if loaded, progress.seconds > 0, paused || Date().timeIntervalSince(lastSave) > 15 { savePosition() }
         if pip.active && !opening { userPaused = engine.paused }
         if !closed, !opening, !pip.preparing, message == nil, recoveryTask == nil, let library {
             let action = recovery.evaluate(now: Date(), position: position, loaded: loaded, buffering: buffering,

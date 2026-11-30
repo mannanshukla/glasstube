@@ -5,6 +5,9 @@ struct ChannelsView: View {
     let add: () -> Void
     let play: (Video) -> Void
     var body: some View {
+        let counts = library.data.feed.reduce(into: [String: Int]()) { counts, video in
+            if let id = video.channelID { counts[id, default: 0] += 1 }
+        }
         List {
             if let message = library.refreshMessage { Text(message).font(.footnote).foregroundStyle(.secondary) }
             if library.data.channels.isEmpty {
@@ -28,7 +31,7 @@ struct ChannelsView: View {
                         ChannelAvatar(channel: channel)
                         VStack(alignment: .leading, spacing: 4) {
                             Text(channel.name).font(.headline)
-                            Text("\(library.data.feed.filter { $0.channelID == channel.id }.count) videos").font(.caption).foregroundStyle(.secondary)
+                            Text("\(counts[channel.id, default: 0]) videos").font(.caption).foregroundStyle(.secondary)
                         }.padding(.vertical, 5)
                     }
                 }
@@ -251,7 +254,7 @@ struct SettingsView: View {
                         }
                     }.disabled(clearingCache)
                 }
-                Section("GlassTube 0.5.1") {
+                Section("GlassTube 0.5.2") {
                     NavigationLink("Open-source credits") { CreditsView() }
                 }
             }

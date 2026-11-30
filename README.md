@@ -54,6 +54,14 @@ Source: https://github.com/mannanshukla/glasstube
   background requests. Thumbnails are cached, downsampled off the UI thread,
   and cancelled when their last visible consumer leaves. Library saves are
   coalesced and written atomically off the UI thread.
+- Feed refresh and thumbnail requests wait while the app is backgrounded;
+  optional ranking and discovery defer until it returns. Decoded image caches
+  are released on backgrounding and memory pressure. Playing audio and queue
+  advancement remain active.
+- Player polling stops when paused and slows when the picture is hidden, with
+  precise polling retained for SponsorBlock and buffering. Lock-screen progress
+  uses the system clock with immediate updates for playback changes and seeks.
+  Metadata-cache writes maintain an index instead of scanning on every write.
 - Optional SponsorBlock sponsor skipping with Undo. Off by default.
 - Block channels, hide videos, and reverse those decisions in Settings. A
   conservative metadata filter can hide explicitly disclosed AI-generated video
@@ -167,6 +175,9 @@ provided Documents/SubscriptionImport.json; batches are validated and idempotent
 Simulator --audit-playlists checks a public playlist, local playlist edits,
 HackerTube, real engine auto-advance and Previous/Next; --show-hackertube opens
 the catalog for visual checks.
+Simulator --audit-background uses a separate demonstration library containing
+the local nasa-earth-demo film. It checks pause/minimize and queue behavior,
+then waits for Home and foreground transitions through Device Hub.
 Release builds omit these entry points. No personal import file is bundled.
 
 ## Dependencies

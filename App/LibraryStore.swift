@@ -46,6 +46,11 @@ final class LibraryStore {
     @ObservationIgnored private var additions: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var paginationTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var avatarAttempts: [String: Date] = [:]
+    @ObservationIgnored private var foreground = true
+    @ObservationIgnored private let visibilityHold = UUID()
+    @ObservationIgnored private var visibilityTask: Task<Void, Never>?
+    @ObservationIgnored private var deferredRanking = false
+    @ObservationIgnored private var deferredDiscovery = false
     private var canSave = true
 
     init() {
@@ -77,6 +82,34 @@ final class LibraryStore {
             }
             catch is CancellationError { }
             catch { self?.storageError = "Changes couldn’t be saved on this device: \(error.localizedDescription)" }
+        }
+    }
+
+    func setForeground(_ value: Bool) {
+        guard foreground != value else { return }
+        foreground = value
+        if !value {
+            deferredRanking = deferredRanking || isRanking
+            rankingTask?.cancel(); isRanking = false
+            deferredDiscovery = deferredDiscovery || discoveryLoading || (data.recommendationsEnabled && discovery?.videos.isEmpty == true)
+            discoveryTask?.cancel(); discoveryTask = nil; discoveryGeneration = UUID(); discoveryLoading = false
+        }
+        let previous = visibilityTask, service = service, id = visibilityHold
+        visibilityTask = Task { [weak self] in
+            // Serialize rapid lock/unlock changes so a stale hold cannot win.
+            await previous?.value
+            if value { await service.resumeBackground(id) }
+            else { await service.holdBackground(id) }
+            await ThumbnailPipeline.shared.setForeground(value)
+            guard let self, value, self.foreground else { return }
+            if self.deferredRanking { self.updateRecommendations() }
+            if self.data.recommendationsEnabled && self.discovery == nil {
+                Task { await self.prepareDiscovery() }
+            } else if self.deferredDiscovery {
+                self.deferredDiscovery = false
+                // Keep the visibility task short; discovery owns its cancellation.
+                Task { await self.loadMoreDiscovery() }
+            }
         }
     }
 
@@ -230,7 +263,7 @@ final class LibraryStore {
     }
 
     func prepareDiscovery(topicID: String? = nil, force: Bool = false) async {
-        guard data.recommendationsEnabled else { return }
+        guard foreground, data.recommendationsEnabled else { return }
         let queries = DiscoveryCatalog.queries(library: data, topicID: topicID)
         let key = queries.joined(separator: "|")
         if key == discoveryKey, discovery != nil, !force { return }
@@ -242,7 +275,7 @@ final class LibraryStore {
         discovery = DiscoverySnapshot(sources: queries.map { DiscoverySource(query: $0) })
         discoveryVideos = []
         if !force, let cached = await discoveryLoader.cached(key) {
-            guard generation == discoveryGeneration else { return }
+            guard foreground, generation == discoveryGeneration else { return }
             discovery = cached.value
             await rankDiscovery(append: false, generation: generation)
             guard generation == discoveryGeneration else { return }
@@ -259,7 +292,7 @@ final class LibraryStore {
     }
 
     func loadMoreDiscovery() async {
-        guard data.recommendationsEnabled else { return }
+        guard foreground, data.recommendationsEnabled else { return }
         if let task = discoveryTask { await task.value; return }
         guard let previous = discovery, previous.hasMore else { return }
         let generation = discoveryGeneration, key = discoveryKey
@@ -274,6 +307,7 @@ final class LibraryStore {
                 guard generation == self.discoveryGeneration else { return }
                 self.discovery = next
                 await self.rankDiscovery(append: !previous.videos.isEmpty, generation: generation)
+                guard generation == self.discoveryGeneration, !Task.isCancelled else { return }
                 if !self.discoveryVideos.contains(where: { !previousVisible.contains($0.id) }), next.hasMore {
                     self.discoveryError = "No new videos on this page. Load more to continue."
                 }
@@ -287,9 +321,9 @@ final class LibraryStore {
     }
 
     private func rankDiscovery(append: Bool, generation: UUID) async {
-        guard let snapshot = discovery else { return }
+        guard foreground, let snapshot = discovery else { return }
         let ranked = await recommender.rank(data, candidates: snapshot.videos, limit: snapshot.videos.count)
-        guard generation == discoveryGeneration, !Task.isCancelled else { return }
+        guard foreground, generation == discoveryGeneration, !Task.isCancelled else { return }
         if append {
             var seen = Set(discoveryVideos.map(\.id))
             discoveryVideos = visible(discoveryVideos) + ranked.videos.map(\.video).filter { seen.insert($0.id).inserted }
@@ -492,7 +526,9 @@ final class LibraryStore {
 
     func updateRecommendations() {
         rankingTask?.cancel()
-        guard data.recommendationsEnabled else { recommendations = []; isRanking = false; return }
+        guard data.recommendationsEnabled else { recommendations = []; isRanking = false; deferredRanking = false; return }
+        guard foreground else { deferredRanking = true; isRanking = false; return }
+        deferredRanking = false
         let snapshot = data
         discoveryVideos = visible(discoveryVideos)
         var visibleIDs = Set(discoveryVideos.map(\.id))

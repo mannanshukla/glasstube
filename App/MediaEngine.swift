@@ -3,6 +3,7 @@ import Foundation
 import Observation
 import SwiftUI
 import AVFoundation
+import Combine
 
 /// Aether owns one engine for the app's lifetime. Session wrappers and views are
 /// short-lived; an owner token keeps an outgoing session from stopping its successor.
@@ -24,6 +25,9 @@ import AVFoundation
     @ObservationIgnored let player: AetherEngine?
     @ObservationIgnored var tick: (() -> Void)?
     @ObservationIgnored private var timer: Timer?
+    @ObservationIgnored private var stateObserver: AnyCancellable?
+    @ObservationIgnored private var videoVisible = true
+    @ObservationIgnored private var preciseTiming = false
     @ObservationIgnored private var seekTask: Task<Void, Never>?
     @ObservationIgnored private var retainedSurface: AetherPlayerView?
     private let id = UUID()
@@ -33,11 +37,16 @@ import AVFoundation
     private var lastOptions = LoadOptions()
     #if DEBUG
     private var lastDiagnostic = Date.distantPast
+    private(set) var timerFireCount = 0
+    var pollingInterval: TimeInterval? { timer?.timeInterval }
     #endif
 
     init() {
         do { player = try PlaybackRuntime.engine.get() }
         catch { player = nil; self.error = error.localizedDescription }
+        stateObserver = player?.$state.removeDuplicates().receive(on: RunLoop.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.poll() }
+        }
     }
     deinit { timer?.invalidate(); seekTask?.cancel() }
 
@@ -60,10 +69,7 @@ import AVFoundation
         options.generatesBackgroundScrubPreviews = false
         options.autoplay = !paused
         lastURL = url; lastOptions = options
-        if timer == nil {
-            let timer = Timer(timeInterval: 0.25, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.poll() } }
-            self.timer = timer; RunLoop.main.add(timer, forMode: .common)
-        }
+        updatePolling()
         try await player.load(url: url, startPosition: max(0, start), options: options)
         try Task.checkCancellation()
         guard !stopped, PlaybackRuntime.owner == id else { throw CancellationError() }
@@ -76,6 +82,7 @@ import AVFoundation
         guard !stopped, PlaybackRuntime.owner == id, let player else { return }
         if !value && (ended || player.needsForegroundVideoRestore) { replay(at: ended ? 0 : position); return }
         if value { player.pause() } else { player.play() }
+        updatePolling()
     }
     func seek(_ seconds: Double) {
         guard !stopped, seconds.isFinite, let player, PlaybackRuntime.owner == id else { return }
@@ -107,7 +114,33 @@ import AVFoundation
         speed = value
         if PlaybackRuntime.owner == id { player?.setRate(Float(value)) }
     }
-    func setVideoVisible(_ visible: Bool) { /* Aether handles layer lifetimes and background audio. */ }
+    func setVideoVisible(_ visible: Bool) {
+        guard visible != videoVisible else { return }
+        videoVisible = visible; poll()
+    }
+    func setPreciseTiming(_ enabled: Bool) {
+        guard enabled != preciseTiming else { return }
+        preciseTiming = enabled; updatePolling()
+    }
+    private func updatePolling() {
+        guard !stopped, PlaybackRuntime.owner == id else { return }
+        let interval = PlaybackUpdatePolicy.interval(playing: !paused && !ended,
+            busy: buffering || seeking || (!loaded && !paused && !ended),
+            videoVisible: videoVisible, preciseTiming: preciseTiming)
+        guard interval != timer?.timeInterval else { return }
+        timer?.invalidate(); timer = nil
+        guard let interval else { return }
+        let timer = Timer(timeInterval: interval, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                #if DEBUG
+                self?.timerFireCount += 1
+                #endif
+                self?.poll()
+            }
+        }
+        timer.tolerance = interval * 0.1
+        self.timer = timer; RunLoop.main.add(timer, forMode: .common)
+    }
     func setBackgroundPlayback(_ value: Bool) { player?.backgroundPlaybackEnabled = value }
     func setFill(_ value: Bool) { player?.videoGravity = value ? .resizeAspectFill : .resizeAspect }
     func surface() -> AetherPlayerView {
@@ -131,6 +164,7 @@ import AVFoundation
         if case .error(let message) = player.state { error = message; loaded = false; buffering = false }
         else if player.audioDelivery == .droppedNoPipeline { error = "The audio stream couldn’t be decoded." }
         tick?()
+        updatePolling()
         #if DEBUG
         if Date().timeIntervalSince(lastDiagnostic) > 2 {
             lastDiagnostic = Date()
@@ -141,7 +175,8 @@ import AVFoundation
     }
     func stop() {
         guard !stopped else { return }
-        stopped = true; timer?.invalidate(); timer = nil; seekTask?.cancel(); seekTask = nil; tick = nil
+        stopped = true; timer?.invalidate(); timer = nil; stateObserver?.cancel(); stateObserver = nil
+        seekTask?.cancel(); seekTask = nil; tick = nil
         if let surface = retainedSurface { player?.unbind(view: surface) }
         retainedSurface = nil
         if PlaybackRuntime.owner == id { player?.stop(); PlaybackRuntime.owner = nil }
@@ -168,8 +203,9 @@ final class MediaSurfaceHost: UIView {
     func attach() {
         guard window != nil, bounds.width > 0, bounds.height > 0, let engine else { return }
         let surface = engine.surface()
-        if surface.superview !== self { addSubview(surface) }
-        surface.frame = bounds
-        engine.player?.bind(view: surface)
+        let moved = surface.superview !== self
+        if moved { addSubview(surface) }
+        if surface.frame != bounds { surface.frame = bounds }
+        if moved { engine.player?.bind(view: surface) }
     }
 }

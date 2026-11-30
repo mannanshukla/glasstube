@@ -44,7 +44,7 @@ final class PlaybackController {
     @ObservationIgnored private var pipTask: Task<Void, Never>?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var remoteTargets: [(MPRemoteCommand, Any)] = []
-    private var lastNowPlaying = Date.distantPast
+    @ObservationIgnored private var nowPlayingGate = NowPlayingUpdateGate()
     private var active = true
     private var resumeAfterInterruption = false
 
@@ -119,6 +119,7 @@ final class PlaybackController {
         }
         let session = PlaybackSession(video: video)
         self.session = session; isPresented = present
+        session.engine.setVideoVisible(present && active)
         session.didUpdate = { [weak self] in
             guard let self, let session = self.session else { return }
             self.updateNowPlaying()
@@ -217,15 +218,20 @@ final class PlaybackController {
         openTask?.cancel(); openTask = nil
         pipTask?.cancel(); pipTask = nil
         session?.close(); session = nil; isPresented = false
+        nowPlayingGate = NowPlayingUpdateGate()
         MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
         UIApplication.shared.isIdleTimerDisabled = false
         for (command, _) in remoteTargets { command.isEnabled = false }
     }
     private func updateNowPlaying(force: Bool = false) {
         guard let session else { return }
-        UIApplication.shared.isIdleTimerDisabled = active && isPresented && session.loaded && !session.paused
-        guard force || Date().timeIntervalSince(lastNowPlaying) >= 1 else { return }
-        lastNowPlaying = Date()
+        let keepAwake = active && isPresented && session.loaded && !session.paused
+        if UIApplication.shared.isIdleTimerDisabled != keepAwake { UIApplication.shared.isIdleTimerDisabled = keepAwake }
+        let rate = session.paused || session.opening || session.buffering ? 0 : session.speed
+        let state = NowPlayingUpdateGate.State(id: session.video.id, title: session.video.title,
+            artist: session.video.channelName, duration: session.duration, rate: rate,
+            defaultRate: session.speed, ready: session.loaded)
+        guard nowPlayingGate.shouldPublish(state, position: session.position, force: force) else { return }
         for (command, _) in remoteTargets { command.isEnabled = session.loaded }
         let commands = MPRemoteCommandCenter.shared()
         commands.nextTrackCommand.isEnabled = canGoNext && !advancing
@@ -235,7 +241,7 @@ final class PlaybackController {
             MPMediaItemPropertyArtist: session.video.channelName,
             MPMediaItemPropertyPlaybackDuration: session.duration,
             MPNowPlayingInfoPropertyElapsedPlaybackTime: session.position,
-            MPNowPlayingInfoPropertyPlaybackRate: session.paused || session.opening ? 0 : session.speed,
+            MPNowPlayingInfoPropertyPlaybackRate: rate,
             MPNowPlayingInfoPropertyDefaultPlaybackRate: session.speed,
             MPNowPlayingInfoPropertyMediaType: MPNowPlayingInfoMediaType.video.rawValue
         ]

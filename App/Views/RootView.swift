@@ -75,7 +75,13 @@ struct RootView: View {
         .environment(playback)
         .onChange(of: playback.isPresented) { _, _ in playback.presentationChanged() }
         .onChange(of: library.playlistToOpen) { _, id in if id != nil { tab = 2 } }
-        .onChange(of: scenePhase) { _, phase in playback.sceneChanged(phase, library: library) }
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            library.setForeground(phase != .background)
+            playback.sceneChanged(phase, library: library)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+            Task { await ThumbnailPipeline.shared.releaseMemory() }
+        }
         .fileImporter(isPresented: $importFile, allowedContentTypes: [.movie, .audio], allowsMultipleSelection: false) { result in
             Task {
                 do {
@@ -107,6 +113,7 @@ struct RootView: View {
             if let index = args.firstIndex(of: "--open-video"), args.indices.contains(index + 1), let link = try? VideoLink.parse(args[index + 1]) { open(link) }
             if let index = args.firstIndex(of: "--check-channel"), args.indices.contains(index + 1) { await DiscoveryDiagnostics.run(channel: args[index + 1], service: library.service) }
             #if targetEnvironment(simulator)
+            if args.contains("--audit-background") { await BackgroundDiagnostics.run(playback: playback, library: library) }
             if args.contains("--audit-playlists") { tab = 2; await PlaylistDiagnostics.run(playback: playback, library: library) }
             if let index = args.firstIndex(of: "--audit-playback"), args.indices.contains(index + 1) { await PlaybackMemoryAudit.run(playback: playback, library: library, videoID: args[index + 1]) }
             #endif
@@ -146,6 +153,7 @@ struct FeedView: View {
     private var videos: [Video] { library.visible(mode == 0 && library.data.recommendationsEnabled ? library.recommendations.map(\.video) : library.data.feed) }
     private var continuing: [WatchRecord] { Array(library.data.history.filter { $0.position > 5 && $0.position < $0.duration - 10 && !$0.isComplete && library.isVisible($0.video) }.prefix(8)) }
     var body: some View {
+        let videos = self.videos, continuing = self.continuing
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 20) {
                 if library.data.recommendationsEnabled {

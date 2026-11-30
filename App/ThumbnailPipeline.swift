@@ -8,6 +8,7 @@ actor ThumbnailPipeline {
     private let requests = SharedWork<Data>()
     private let transfers = RequestScheduler(limit: 4, backgroundLimit: 4, interval: 0)
     private let session: URLSession
+    private let visibilityHold = UUID()
 
     init() {
         images.totalCostLimit = 24 * 1024 * 1024
@@ -32,7 +33,7 @@ actor ThumbnailPipeline {
         if let cached = images.object(forKey: key) { return cached }
         let session = session, transfers = transfers
         let bytes = try await requests.value(for: url.absoluteString) {
-            try await transfers.run(priority: .interactive) {
+            try await transfers.run(priority: .background) {
                 let (data, response) = try await session.data(from: url)
                 guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode), data.count <= 4 * 1024 * 1024 else { throw URLError(.badServerResponse) }
                 return data
@@ -55,5 +56,10 @@ actor ThumbnailPipeline {
         return URL(string: "https://i.ytimg.com/vi/\(parts[2])/\(pixels <= 320 ? "mqdefault.jpg" : "hqdefault.jpg")")!
     }
 
-    func clear() { images.removeAllObjects(); session.configuration.urlCache?.removeAllCachedResponses() }
+    func setForeground(_ foreground: Bool) async {
+        if foreground { await transfers.resumeBackground(visibilityHold) }
+        else { await transfers.holdBackground(visibilityHold); releaseMemory() }
+    }
+    func releaseMemory() { images.removeAllObjects() }
+    func clear() { releaseMemory(); session.configuration.urlCache?.removeAllCachedResponses() }
 }

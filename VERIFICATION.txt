@@ -1,3 +1,61 @@
+GlassTube 0.5.2 — background and cache efficiency, November 29, 2026
+
+  Backgrounding holds queued feed/profile requests and thumbnail downloads;
+  bounded in-flight transfers can finish. The visibility hold is independent
+  of playback-startup and low-buffer holds, so releasing one cannot release
+  another. Foreground transitions resume pending work in order. Optional
+  ranking/discovery tasks defer while hidden. Backgrounding and memory warnings
+  release decoded thumbnail-cache entries without deleting disk images.
+
+  Aether state events wake the player immediately after pause/resume and track
+  changes. The app's progress timer stops while stably paused or ended, runs
+  once per second for hidden/minimized playback, and retains 250ms polling for
+  visible video, buffering/seeking and loaded SponsorBlock annotations. Timers
+  have 10% scheduling tolerance. Watch progress is saved when playback pauses.
+  Now Playing publishes playback-state changes and material position changes,
+  with a 15-second correction interval during steady playback. Buffering reports
+  a zero playback rate. Repeated idle-timer assignments and render-surface binds
+  during ordinary view updates were removed. Channel counts and feed projections
+  are calculated once per view update rather than rescanning for every row/use.
+
+  Metadata caches maintain an in-memory file index with periodic reconciliation.
+  Atomic writes, TTLs, newest-write eviction, count limits and cache-clear behavior
+  are preserved. Optimized macOS benchmark: 200 updates in a 1,200-entry cache
+  took 0.610604 seconds before and 0.061134 seconds after; both retained all
+  1,200 entries. This isolates cache maintenance, not overall phone performance
+  or network throughput. Evidence: build/cache-benchmark/before.json and after.json.
+
+  82 core tests pass, including cache updates/restarts/clears, polling policy,
+  system-clock publication with pause/seek/speed transitions, and independent
+  background holds that still allow playback requests. A real simulator audit
+  passed 17 checks: pause/resume, timer shutdown, minimized playback, precise
+  sponsor timing policy, Home/foreground transitions, audio progress, render
+  attachment, ordered automatic queue advancement and stop cleanup. The app
+  timer fired 10 times during 10 seconds in the background while the local film
+  advanced 10.00 seconds. No timer fired during the stable paused interval.
+  A separate live 1080p YouTube stream advanced 19.00 seconds between background
+  samples, retained about 30 seconds buffered and reported no error or recovery.
+  Video rendering was visually confirmed after returning to the foreground.
+  These are simulator lifecycle checks; hardware battery usage and a prolonged
+  PiP/background soak were not measured in this pass.
+
+  Simulator Debug and signed iPhone Release builds succeeded. Release 0.5.2,
+  bundle build 10, passed codesign verification, installed and launched on the
+  physical iPhone. Installed version was queried separately. Before launching,
+  the complete decoded library matched the fresh backup: 72 subscriptions,
+  333 feed entries, 9 history records and 1 imported file, plus all other fields.
+  The background audit and its entry point compile only for Debug simulators.
+
+  Evidence: build/background-core-tests.log, background-runtime-audit.json,
+  background-youtube-start.json, background-youtube-hidden-a.json,
+  background-youtube-hidden-b.json, background-simulator-build.log,
+  background-device-build.log, background-installed-app.json,
+  background-device-launch.json and background-library-preservation.json.
+  Private device backups and diagnostics remain ignored under build/.
+  Platform references:
+  https://developer.apple.com/documentation/foundation/timer/tolerance
+  https://developer.apple.com/documentation/mediaplayer/mpnowplayinginfopropertyelapsedplaybacktime
+
 GlassTube 0.5.1 — player layout and channel photos, November 29, 2026
 
   Portrait video is centered against the screen, independently of the header,

@@ -8,9 +8,10 @@ struct CachedValue<Value: Codable>: Codable {
     func isFresh(at date: Date = Date()) -> Bool { date < expiresAt }
 }
 
-struct LocalCache {
+struct LocalCache: Sendable {
     let directory: URL
     let limit: Int
+    private let maintenance = CacheMaintenance()
     init(directory: URL = URL.cachesDirectory.appendingPathComponent("GlassTube", isDirectory: true), limit: Int = 300) { self.directory = directory; self.limit = max(1, limit) }
     func path(_ key: String) -> URL {
         let digest = SHA256.hash(data: Data(key.utf8)).map { String(format: "%02x", $0) }.joined()
@@ -21,17 +22,45 @@ struct LocalCache {
         return try? JSONDecoder().decode(CachedValue<T>.self, from: data)
     }
     func write<T: Codable>(_ value: T, key: String, ttl: TimeInterval, now: Date = Date()) {
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let item = CachedValue(value: value, savedAt: now, expiresAt: now.addingTimeInterval(ttl))
-        if let data = try? JSONEncoder().encode(item) { try? data.write(to: path(key), options: .atomic) }
-        prune()
+        guard let data = try? JSONEncoder().encode(item) else { return }
+        maintenance.write(data, to: path(key), directory: directory, limit: limit)
     }
-    private func prune() {
-        guard let files = try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles).filter({ $0.pathExtension == "json" }), files.count > limit else { return }
-        let sorted = files.sorted { ((try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) > ((try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast) }
-        for file in sorted.dropFirst(limit) { try? FileManager.default.removeItem(at: file) }
+    func clear() { maintenance.clear(directory) }
+}
+
+/// One bounded index per cache owner. Copies share the lock and index. Rescan
+/// periodically for external cache cleanup, rather than once per video write.
+private final class CacheMaintenance: @unchecked Sendable {
+    private let lock = NSLock()
+    private var files: [String: Date] = [:]
+    private var lastScan = Date.distantPast
+
+    func write(_ data: Data, to url: URL, directory: URL, limit: Int) {
+        lock.lock(); defer { lock.unlock() }
+        let now = Date(), manager = FileManager.default
+        do {
+            try manager.createDirectory(at: directory, withIntermediateDirectories: true)
+            if now.timeIntervalSince(lastScan) >= 60 {
+                let contents = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [.contentModificationDateKey], options: .skipsHiddenFiles)
+                files = Dictionary(uniqueKeysWithValues: contents.filter { $0.pathExtension == "json" }.map {
+                    ($0.lastPathComponent, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast)
+                })
+                lastScan = now
+            }
+            try data.write(to: url, options: .atomic)
+            files[url.lastPathComponent] = now
+            while files.count > limit, let oldest = files.min(by: { $0.value == $1.value ? $0.key < $1.key : $0.value < $1.value })?.key {
+                try? manager.removeItem(at: directory.appendingPathComponent(oldest))
+                files.removeValue(forKey: oldest)
+            }
+        } catch { lastScan = .distantPast }
     }
-    func clear() { try? FileManager.default.removeItem(at: directory) }
+    func clear(_ directory: URL) {
+        lock.lock(); defer { lock.unlock() }
+        try? FileManager.default.removeItem(at: directory)
+        files = [:]; lastScan = .distantPast
+    }
 }
 
 enum StreamExpiry {

@@ -10,6 +10,75 @@ private actor TransferProbe {
 }
 
 final class PerformanceTests: XCTestCase {
+    func testCacheUpdatesKeepUnchangedEntriesAndRespectBoundsAfterRestart() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let first = LocalCache(directory: directory, limit: 3)
+        for key in ["a", "b", "c"] { first.write(key, key: key, ttl: 60) }
+        let restarted = LocalCache(directory: directory, limit: 3)
+        for _ in 0..<10 { restarted.write("updated", key: "a", ttl: 60) }
+        XCTAssertEqual(restarted.read("a", as: String.self)?.value, "updated")
+        XCTAssertEqual(restarted.read("b", as: String.self)?.value, "b")
+        XCTAssertEqual(restarted.read("c", as: String.self)?.value, "c")
+        restarted.write("d", key: "d", ttl: 60)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 3)
+        XCTAssertNotNil(restarted.read("a", as: String.self))
+        XCTAssertNotNil(restarted.read("d", as: String.self))
+        let copy = restarted
+        copy.clear()
+        restarted.write("fresh", key: "e", ttl: 60)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 1)
+        XCTAssertEqual(copy.read("e", as: String.self)?.value, "fresh")
+    }
+
+    func testPollingSleepsWhenPausedAndKeepsPreciseWorkResponsive() {
+        XCTAssertNil(PlaybackUpdatePolicy.interval(playing: false, busy: false, videoVisible: true, preciseTiming: false))
+        XCTAssertNil(PlaybackUpdatePolicy.interval(playing: false, busy: false, videoVisible: false, preciseTiming: true))
+        XCTAssertEqual(PlaybackUpdatePolicy.interval(playing: true, busy: false, videoVisible: true, preciseTiming: false), 0.25)
+        XCTAssertEqual(PlaybackUpdatePolicy.interval(playing: true, busy: false, videoVisible: false, preciseTiming: false), 1)
+        XCTAssertEqual(PlaybackUpdatePolicy.interval(playing: true, busy: false, videoVisible: false, preciseTiming: true), 0.25)
+        XCTAssertEqual(PlaybackUpdatePolicy.interval(playing: false, busy: true, videoVisible: false, preciseTiming: false), 0.25)
+    }
+
+    func testNowPlayingUsesSystemClockAndImmediatelyPublishesTransitions() {
+        var gate = NowPlayingUpdateGate()
+        var state = NowPlayingUpdateGate.State(id: "video", title: "Video", artist: "Channel", duration: 300, rate: 1, defaultRate: 1, ready: true)
+        let start = Date(timeIntervalSince1970: 1000)
+        XCTAssertTrue(gate.shouldPublish(state, position: 20, now: start))
+        for tick in 1..<60 {
+            let elapsed = Double(tick) / 4
+            XCTAssertFalse(gate.shouldPublish(state, position: 20 + elapsed, now: start.addingTimeInterval(elapsed)))
+        }
+        XCTAssertTrue(gate.shouldPublish(state, position: 35, now: start.addingTimeInterval(15)))
+        XCTAssertTrue(gate.shouldPublish(state, position: 80, now: start.addingTimeInterval(15.1)), "Seek must publish immediately")
+        state.rate = 0
+        XCTAssertTrue(gate.shouldPublish(state, position: 80, now: start.addingTimeInterval(15.2)), "Pause or buffer stall must freeze the system clock")
+        XCTAssertFalse(gate.shouldPublish(state, position: 80, now: start.addingTimeInterval(16)))
+        state.rate = 1.5; state.defaultRate = 1.5
+        XCTAssertTrue(gate.shouldPublish(state, position: 80, now: start.addingTimeInterval(16.1)))
+        XCTAssertFalse(gate.shouldPublish(state, position: 83, now: start.addingTimeInterval(18.1)))
+        state.id = "next"; state.title = "Next"
+        XCTAssertTrue(gate.shouldPublish(state, position: 0, now: start.addingTimeInterval(18.2)))
+        XCTAssertTrue(gate.shouldPublish(state, position: 0, now: start.addingTimeInterval(18.2), force: true))
+    }
+
+    func testIndependentBackgroundHoldsMustAllReleaseAndPlaybackCanContinue() async throws {
+        let scheduler = RequestScheduler(interval: 0), app = UUID(), playback = UUID()
+        await scheduler.holdBackground(app); await scheduler.holdBackground(playback)
+        let probe = TransferProbe()
+        let pending = Task { try await scheduler.run(priority: .background) { await probe.start(1); await probe.finish() } }
+        try await Task.sleep(for: .milliseconds(20))
+        await scheduler.resumeBackground(playback)
+        _ = try await scheduler.run(priority: .interactive) { 42 }
+        try await Task.sleep(for: .milliseconds(20))
+        let held = await probe.starts
+        XCTAssertTrue(held.isEmpty, "The app's visibility hold must survive a playback hold release")
+        await scheduler.resumeBackground(app)
+        try await pending.value
+        let resumed = await probe.starts
+        XCTAssertEqual(resumed, [1])
+    }
+
     func testSlowTransfersOverlapWithinBackgroundBudget() async throws {
         func measure(limit: Int) async throws -> (TimeInterval, Int) {
             let scheduler = RequestScheduler(limit: 3, backgroundLimit: limit, interval: 0.05)
