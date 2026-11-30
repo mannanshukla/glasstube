@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 @MainActor @Observable
 final class LibraryStore {
@@ -25,7 +26,11 @@ final class LibraryStore {
     private var discoveredPool: [Video] = []
     var storageError: String?
     let service = YouTubeService()
+    let network = NetworkState.shared
     private let disk: DiskLibrary
+    private let writer: LibraryWriter
+    @ObservationIgnored private var saveTask: Task<Void, Never>?
+    @ObservationIgnored private var saveRevision = 0
     private let recommender = LocalRecommendations()
     @ObservationIgnored private lazy var discoveryLoader = DiscoveryLoader(service: service)
     @ObservationIgnored private var discoveryTask: Task<Void, Never>?
@@ -38,6 +43,7 @@ final class LibraryStore {
     init() {
         let base = URL.applicationSupportDirectory.appendingPathComponent("GlassTube", isDirectory: true)
         disk = DiskLibrary(url: base.appendingPathComponent("library.json"))
+        writer = LibraryWriter(disk: disk)
         do {
             data = try disk.load()
             // Recover local imports created by the first version, which stored them in history.
@@ -51,26 +57,32 @@ final class LibraryStore {
 
     func persist() {
         guard canSave else { return }
-        do {
-            var snapshot = data
-            var counts: [String: Int] = [:]
-            snapshot.feed = data.feed.filter { video in
-                let key = video.channelID ?? ""; counts[key, default: 0] += 1
-                return counts[key, default: 0] <= 100
+        saveTask?.cancel(); saveRevision += 1
+        let snapshot = data, revision = saveRevision, writer = writer
+        let background = UIApplication.shared.beginBackgroundTask(withName: "Save Library")
+        saveTask = Task { [weak self] in
+            defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
+            do {
+                // Coalesce bursts of refresh results and settings changes.
+                try await Task.sleep(for: .milliseconds(150))
+                try await writer.save(snapshot, revision: revision)
             }
-            try disk.save(snapshot)
+            catch is CancellationError { }
+            catch { self?.storageError = "Changes couldn’t be saved on this device: \(error.localizedDescription)" }
         }
-        catch { storageError = "Changes couldn’t be saved on this device: \(error.localizedDescription)" }
     }
 
-    func importSubscriptions(at url: URL) throws {
+    func importSubscriptions(at url: URL) async throws {
         guard canSave else { throw GlassTubeError.message("The existing library must be recovered before importing subscriptions.") }
         let batch = try JSONDecoder().decode(SubscriptionImport.self, from: Data(contentsOf: url))
         var updated = data
         try batch.apply(to: &updated)
         // Save successfully before publishing the new in-memory library.
-        try disk.save(updated)
-        data = updated
+        saveTask?.cancel(); saveRevision += 1
+        let revision = saveRevision
+        try await writer.save(updated, revision: revision)
+        if saveRevision == revision { data = updated }
+        else { try batch.apply(to: &data); persist() }
         updateRecommendations()
     }
 
@@ -222,20 +234,25 @@ final class LibraryStore {
     }
 
     @discardableResult private func ingest(_ feed: ParsedFeed, isPage: Bool = false) async -> Int {
-        let filtered = await service.longForm(feed.videos, limit: isPage ? 12 : 4)
+        let known = Dictionary(data.feed.filter { $0.channelID == feed.channel.id }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let result = await service.verify(feed, limit: isPage ? network.policy.pageVideos : network.policy.initialVideos, known: known)
         guard !Task.isCancelled, data.channels.contains(where: { $0.id == feed.channel.id }) else { return 0 }
-        var merged = Dictionary(data.feed.filter { $0.channelID == feed.channel.id && !filtered.shorts.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for video in filtered.videos { merged[video.id] = video }
+        merge(result, isPage: isPage)
+        if result.unverified > 0 { refreshMessage = "Some uploads couldn’t be verified and were left out. Pull to retry." }
+        return result.unverified
+    }
+
+    private func merge(_ result: VerifiedFeed, isPage: Bool = false) {
+        let feed = result.feed
+        guard data.channels.contains(where: { $0.id == feed.channel.id }) else { return }
+        var merged = Dictionary(data.feed.filter { $0.channelID == feed.channel.id && !result.shorts.contains($0.id) }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for video in feed.videos { merged[video.id] = video }
         data.feed.removeAll { $0.channelID == feed.channel.id }
         let ordered = merged.values.sorted { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
         data.feed += isPage ? ordered : Array(ordered.prefix(100))
         data.feed.sort { ($0.publishedAt ?? .distantPast) > ($1.publishedAt ?? .distantPast) }
-        var next = feed.continuation ?? VideoContinuation()
-        next.pending = filtered.remaining + next.pending
-        continuations[feed.channel.id] = next.hasMore ? next : nil; cursorLoaded.insert(feed.channel.id)
+        continuations[feed.channel.id] = feed.continuation; cursorLoaded.insert(feed.channel.id)
         if let index = data.channels.firstIndex(where: { $0.id == feed.channel.id }) { data.channels[index].name = feed.channel.name }
-        if filtered.unverified > 0 { refreshMessage = "Some uploads couldn’t be verified and were left out. Pull to retry." }
-        return filtered.unverified
     }
 
     func hasMoreUploads(_ channelID: String) -> Bool { !cursorLoaded.contains(channelID) || continuations[channelID] != nil }
@@ -278,15 +295,20 @@ final class LibraryStore {
                 await ingest(first, isPage: true)
             }
             var pages = 0
-            while let cursor = continuations[channel.id], pages < 8, data.channels.contains(where: { $0.id == channel.id }) {
+            while !data.feed.contains(where: { !before.contains($0.id) }),
+                  let cursor = continuations[channel.id], pages < 2, data.channels.contains(where: { $0.id == channel.id }) {
                 let page = try await service.moreUploads(channel: channel, continuation: cursor)
                 try Task.checkCancellation()
                 await ingest(page, isPage: true); pages += 1
                 if data.feed.contains(where: { !before.contains($0.id) }) { break }
+                if continuations[channel.id]?.identity == cursor.identity { break }
             }
             try Task.checkCancellation()
             persist()
             let added = data.feed.filter { !before.contains($0.id) }
+            if added.isEmpty, hasMoreUploads(channel.id) {
+                paginationErrors[channel.id] = "No new uploads on this page. Try again to continue."
+            }
             if data.recommendationsEnabled && !added.isEmpty {
                 await rankingTask?.value
                 let ranked = await recommender.rank(data, candidates: added, limit: added.count)
@@ -298,7 +320,7 @@ final class LibraryStore {
         catch { paginationErrors[channel.id] = error.localizedDescription }
     }
 
-    func refresh() async {
+    func refresh(force: Bool = true) async {
         guard !isRefreshing else { return }
         if let until = await service.cooldownUntil, until > Date() {
             refreshMessage = "YouTube is limiting requests. Refresh after \(until.formatted(date: .omitted, time: .shortened))."
@@ -309,27 +331,48 @@ final class LibraryStore {
         defer { isRefreshing = false; refreshProgress = "" }
         for task in paginationTasks.values { await task.value }
         var failures: [String] = [], unverified = 0
-        let channels = data.channels
-        for (index, channel) in channels.enumerated() {
-            if Task.isCancelled { break }
-            if let addition = additions[channel.id] { await addition.value; continue }
-            refreshProgress = "\(index + 1) of \(channels.count)"
-            do {
-                let feed = try await service.feed(channelID: channel.id)
-                unverified += await ingest(feed)
-                persist()
+        // Start with missing channels, then the most recent uploads. Only a small
+        // rolling window is in flight, rather than creating a task per subscription.
+        let grouped = Dictionary(grouping: data.feed, by: { $0.channelID ?? "" })
+        let channels = data.channels.filter { additions[$0.id] == nil }.sorted {
+            let a = grouped[$0.id]?.first?.publishedAt ?? .distantFuture
+            let b = grouped[$1.id]?.first?.publishedAt ?? .distantFuture
+            return a == b ? $0.id < $1.id : a > b
+        }
+        let known = Dictionary(data.feed.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let policy = network.policy, service = service
+        var completed = 0, failedVerifications = 0
+        await withTaskGroup(of: (Channel, Result<VerifiedFeed, Error>).self) { group in
+            var iterator = channels.makeIterator()
+            func enqueue(_ channel: Channel) {
+                group.addTask {
+                    do { return (channel, .success(try await service.refreshedFeed(channelID: channel.id, force: force, limit: policy.initialVideos, known: known))) }
+                    catch { return (channel, .failure(error)) }
+                }
+            }
+            for _ in 0..<policy.channelConcurrency { if let channel = iterator.next() { enqueue(channel) } }
+            for await (channel, outcome) in group {
+                if Task.isCancelled { group.cancelAll(); break }
+                completed += 1; refreshProgress = "\(completed) of \(channels.count)"
+                var connectionFailed = false
+                switch outcome {
+                case .success(let result):
+                    merge(result); unverified += result.unverified
+                    failedVerifications = result.feed.videos.isEmpty && result.unverified > 0 ? failedVerifications + 1 : 0
+                case .failure(let error):
+                    if !(error is CancellationError) { failures.append("\(channel.name): \(error.localizedDescription)") }
+                    connectionFailed = error is YouTubeConnectionError
+                }
+                if connectionFailed || failedVerifications >= 2 { group.cancelAll(); break }
                 if let until = await service.cooldownUntil, until > Date() {
                     failures.append("YouTube is limiting requests. Refresh after \(until.formatted(date: .omitted, time: .shortened)).")
-                    break
+                    group.cancelAll(); break
                 }
-                if index % 8 == 7 { updateRecommendations() }
-            } catch is CancellationError { break }
-            catch {
-                failures.append("\(channel.name): \(error.localizedDescription)")
-                if let until = await service.cooldownUntil, until > Date() { break }
+                if completed % 8 == 0 { persist(); updateRecommendations() }
+                if let channel = iterator.next() { enqueue(channel) }
             }
         }
-        if failures.isEmpty && !Task.isCancelled { data.lastRefresh = Date() }
+        if failures.isEmpty && unverified == 0 && !Task.isCancelled { data.lastRefresh = Date() }
         var messages = failures
         if !failures.isEmpty && !data.feed.isEmpty { messages.append("Saved uploads are still available.") }
         if unverified > 0 { messages.append("\(unverified) uploads couldn’t be verified and were left out.") }

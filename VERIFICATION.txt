@@ -1,4 +1,55 @@
-GlassTube 0.4 — verified November 29, 2026
+GlassTube 0.4.1 — verified November 29, 2026
+
+Cellular performance update
+  Bounded refresh workers replace the serial subscription loop. YouTube metadata
+  transfers retain one-second start pacing, at most three active requests and at
+  most two background transfers; interactive work goes ahead of queued refreshes.
+  Playback startup reserves bandwidth, and low cellular buffers suspend background
+  work with thresholds that allow refresh to resume within the smaller buffer.
+  Cached channel listings survive restarts. Repeat refreshes use the advertised
+  browse endpoint with a partial-response field mask; initial HTML and RSS
+  fallbacks remain available. Verified feed entries avoid repeat watch requests.
+  Cellular starts with two uploads per channel and loads six more on demand;
+  Wi-Fi uses four/twelve. Failed verification remains retryable and fail-closed.
+  Offline failures stop a refresh instead of walking every remaining subscription.
+  Thumbnails use bounded HTTP/decoded caches, cancellable shared transfers and
+  off-main downsampling. Offscreen rows release their decoded images. Library
+  saves are coalesced, atomic, revision-ordered and performed off the UI actor.
+  Content-filter expressions are compiled once, with a fast negative check.
+  Adaptive playback starts at up to 720p on cellular, 480p in Low Data Mode, and
+  honors both lower maximums and the user's adaptation opt-out.
+
+Performance measurements and checks
+  64 core tests passed. New coverage includes parallel-transfer bounds, foreground
+  priority, pacing, playback holds, cancellation and shared-download lifetime,
+  channel caching across restart, compact browse requests, lazy verification,
+  offline retry limits, cellular buffer hysteresis, and ordered library writes.
+  Controlled slow-response test: eight 200 ms operations with 50 ms start pacing
+  took approximately 1.63 s serially and 0.90 s with two background transfers
+  (about 45% less elapsed time). This is a deterministic transport simulation,
+  not a measurement of the user's cellular connection.
+  Live Kennan Rolsen channel check: the compressed HTML transfer was 309,945 bytes;
+  the selected JSON response was 23,863 bytes, about 92% smaller. Both represented
+  the same first 20 uploads and ten remaining candidates. A fresh cached listing
+  returned in about 0.5 ms; two already verified uploads were reused without
+  watch requests, leaving 28 older candidates for lazy loading.
+  Simulator Debug and signed iPhone Release builds succeeded. Release enables
+  compiler optimizations and omits debug diagnostics. Simulator feed thumbnails
+  rendered, and live 1080p YouTube playback advanced from 1030.14 to 1113.57 s
+  with about 32 s buffered, no reported error and no recovery attempts.
+  Version 0.4.1, bundle build 6, was installed over the existing iPhone app.
+  The full decoded library matched before and after installation, including
+  all current subscriptions, local imports, history, saved items and settings.
+  iOS rejected the final physical-phone launch request because the phone was
+  locked. Installation succeeded; open the app after unlocking to exercise it.
+  A controlled physical-phone cellular comparison and a long background/PiP soak
+  have not been performed for this update. Website screenshots remain unchanged.
+  Evidence: build/performance-core-tests.log, performance-live-check.log,
+  performance-channel.html, performance-channel-trimmed.json,
+  performance-simulator-build.log, performance-device-release-build.log,
+  performance-device-install.log, and performance-simulator-*.json.
+
+Previous 0.4 checks — November 29, 2026
 
 Builds and policy tests
   Xcode 27.2; iOS 27.2 arm64 simulator; iPhone 16 Pro on iOS 27.2.1.

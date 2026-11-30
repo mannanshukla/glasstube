@@ -13,17 +13,14 @@ struct ResolvedMedia: Sendable {
 actor StreamResolver {
     static let shared = StreamResolver()
     private var cache: [String: (media: ResolvedMedia, expires: Date)] = [:]
-    private var pending: [String: Task<ResolvedMedia, Error>] = [:]
+    private let pending = SharedWork<ResolvedMedia>()
 
     func resolve(_ id: String, resolution: Int = 1080, force: Bool = false) async throws -> ResolvedMedia {
         let key = "\(id):\(resolution)"
         if force { cache.removeValue(forKey: key) }
         if let cached = cache[key], cached.expires > Date() { return cached.media }
-        if let existing = pending[key] { return try await existing.value }
-        let task = Task { try await Self.extract(id, resolution: resolution) }
-        pending[key] = task
-        defer { pending.removeValue(forKey: key) }
-        let media = try await task.value
+        let media = try await pending.value(for: key) { try await Self.extract(id, resolution: resolution) }
+        try Task.checkCancellation()
         cache = cache.filter { $0.value.expires > Date() }
         if cache.count >= 12, let key = cache.min(by: { $0.value.expires < $1.value.expires })?.key { cache.removeValue(forKey: key) }
         cache[key] = (media, StreamExpiry.date(for: [media.videoURL] + [media.audioURL, media.pipURL].compactMap { $0 }))
@@ -43,7 +40,9 @@ actor StreamResolver {
         let audio = streams.filterAudioOnly().filter { $0.fileExtension == .m4a && $0.initializationRange != nil && $0.segmentIndexRange != nil }.highestAudioBitrateStream()
         let combined = streams.filterVideoAndAudio().filter { $0.fileExtension == .mp4 && ($0.videoResolution ?? 0) <= resolution }.highestResolutionStream() ?? streams.filterVideoAndAudio().filter { $0.fileExtension == .mp4 }.lowestResolutionStream()
         if let video, let audio {
-            try await video.waitUntilAvailable(); try await audio.waitUntilAvailable()
+            async let videoReady: Void = video.waitUntilAvailable()
+            async let audioReady: Void = audio.waitUntilAvailable()
+            _ = try await (videoReady, audioReady)
             func track(_ stream: YouTubeKit.Stream, mime: String) -> DASHTrack {
                 DASHTrack(url: stream.url, mimeType: mime, codecs: stream.codecString, bandwidth: stream.bitrate ?? 1, initialization: stream.initializationRange!, index: stream.segmentIndexRange!)
             }

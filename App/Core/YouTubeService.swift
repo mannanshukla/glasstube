@@ -12,39 +12,64 @@ enum YouTubeRequestError: LocalizedError {
     }
 }
 
+struct YouTubeConnectionError: LocalizedError {
+    let message: String
+    var errorDescription: String? { message }
+}
+
 actor YouTubeService {
+    private static let channelURL: URL = {
+        // Partial responses omit tracking, menus, animation, and website chrome.
+        // Keep exactly the card data and continuations consumed by YouTubePages.
+        let videos = "videoRenderer(videoId,title,lengthText,thumbnail,ownerText,longBylineText,shortBylineText),lockupViewModel(contentId,contentType,metadata(lockupMetadataViewModel(title)),contentImage(thumbnailViewModel(image(sources(url)),overlays(thumbnailBottomOverlayViewModel(badges(thumbnailBadgeViewModel(text)))))))"
+        let items = "contents(continuationItemRenderer(continuationEndpoint(continuationCommand(token))),richItemRenderer(content(\(videos))))"
+        let tabs = "tabs(tabRenderer(title,selected,endpoint(browseEndpoint(browseId,params)),content(richGridRenderer(\(items)))))"
+        var url = URLComponents(string: "https://www.youtube.com/youtubei/v1/browse")!
+        url.queryItems = [URLQueryItem(name: "prettyPrint", value: "false"), URLQueryItem(name: "fields", value: "metadata(channelMetadataRenderer(externalId,title)),contents(twoColumnBrowseResultsRenderer(\(tabs)))")]
+        return url.url!
+    }()
     private let session: URLSession
     private let metadataCache: LocalCache
     private let searchCache: LocalCache
     private let commentCache: LocalCache
     private let requestCache: LocalCache
-    private var nextRequestAt = Date.distantPast
+    private let channelCache: LocalCache
+    private let scheduler: RequestScheduler
     private(set) var cooldownUntil: Date?
     private var pages: [String: (html: String, date: Date)] = [:]
 
-    init(session: URLSession? = nil, cacheDirectory: URL = URL.cachesDirectory.appendingPathComponent("GlassTube", isDirectory: true)) {
+    init(session: URLSession? = nil, cacheDirectory: URL = URL.cachesDirectory.appendingPathComponent("GlassTube", isDirectory: true), scheduler: RequestScheduler = RequestScheduler()) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = 15
         configuration.timeoutIntervalForResource = 25
         configuration.httpCookieAcceptPolicy = .never
         configuration.httpShouldSetCookies = false
+        configuration.httpMaximumConnectionsPerHost = 3
         self.session = session ?? URLSession(configuration: configuration)
-        metadataCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Metadata"))
+        self.scheduler = scheduler
+        metadataCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Metadata"), limit: 1200)
         searchCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Search"), limit: 20)
         commentCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Comments"), limit: 30)
         requestCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Requests"), limit: 1)
+        channelCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Channels"), limit: 200)
         cooldownUntil = requestCache.read("cooldown", as: Date.self)?.value
     }
 
-    private func data(at url: URL, resource: String, body: Data? = nil) async throws -> Data {
+    func holdBackground(_ id: UUID) async { await scheduler.holdBackground(id) }
+    func resumeBackground(_ id: UUID) async { await scheduler.resumeBackground(id) }
+
+    private func data(at url: URL, resource: String, body: Data? = nil, priority: RequestPriority = .interactive) async throws -> Data {
         try checkCooldown(resource: resource)
-        let slot = max(Date(), nextRequestAt)
-        nextRequestAt = slot.addingTimeInterval(1)
-        let delay = slot.timeIntervalSinceNow
-        if delay > 0 { try await Task.sleep(for: .seconds(delay)) }
+        return try await scheduler.run(priority: priority) {
+            try await self.transfer(at: url, resource: resource, body: body, priority: priority)
+        }
+    }
+
+    private func transfer(at url: URL, resource: String, body: Data?, priority: RequestPriority) async throws -> Data {
         try Task.checkCancellation()
         try checkCooldown(resource: resource)
         var request = URLRequest(url: url)
+        request.networkServiceType = priority == .interactive ? .responsiveData : .background
         request.setValue("Mozilla/5.0", forHTTPHeaderField: "User-Agent")
         request.setValue("en-US,en;q=0.9", forHTTPHeaderField: "Accept-Language")
         if let body {
@@ -69,10 +94,10 @@ actor YouTubeService {
         } catch let error as URLError {
             if error.code == .cancelled || Task.isCancelled { throw CancellationError() }
             switch error.code {
-            case .notConnectedToInternet, .networkConnectionLost: throw GlassTubeError.message("You’re offline. Reconnect and try again.")
-            case .timedOut: throw GlassTubeError.message("YouTube took too long to respond. Try again.")
-            case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost: throw GlassTubeError.message("This connection couldn’t reach youtube.com. Check your network or DNS settings.")
-            default: throw GlassTubeError.message("Connection failed: \(error.localizedDescription)")
+            case .notConnectedToInternet, .networkConnectionLost: throw YouTubeConnectionError(message: "You’re offline. Reconnect and try again.")
+            case .timedOut: throw YouTubeConnectionError(message: "YouTube took too long to respond. Try again.")
+            case .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost: throw YouTubeConnectionError(message: "This connection couldn’t reach youtube.com. Check your network or DNS settings.")
+            default: throw YouTubeConnectionError(message: "Connection failed: \(error.localizedDescription)")
             }
         }
     }
@@ -103,43 +128,66 @@ actor YouTubeService {
         return try await feed(channelID: id, pageHTML: html)
     }
 
-    func feed(channelID: String) async throws -> ParsedFeed { try await feed(channelID: channelID, pageHTML: nil) }
+    func feed(channelID: String, force: Bool = false, priority: RequestPriority = .interactive) async throws -> ParsedFeed {
+        try await feed(channelID: channelID, pageHTML: nil, force: force, priority: priority)
+    }
 
-    private func feed(channelID: String, pageHTML: String?) async throws -> ParsedFeed {
+    private func feed(channelID: String, pageHTML: String?, force: Bool = false, priority: RequestPriority = .interactive) async throws -> ParsedFeed {
         guard VideoLink.isChannelID(channelID) else { throw GlassTubeError.message("Invalid channel ID.") }
+        let cached = channelCache.read(channelID, as: ParsedFeed.self)
+        if pageHTML == nil, !force, let cached, cached.isFresh() { return cached.value }
+        // Reuse only browse parameters advertised by YouTube itself. Subsequent
+        // refreshes fetch channel JSON instead of the entire website shell.
+        if pageHTML == nil, let cached, Date().timeIntervalSince(cached.savedAt) < 7 * 86400,
+           let context = cached.value.browseContext {
+            do {
+                let body = try JSONSerialization.data(withJSONObject: ["context": ["client": ["clientName": "WEB", "clientVersion": context.clientVersion, "hl": "en", "gl": "US"]], "browseId": channelID, "params": context.params])
+                let bytes = try await data(at: Self.channelURL, resource: "The channel’s uploads", body: body, priority: priority)
+                var parsed = try YouTubePages.channelResponse(bytes, expectedID: channelID, context: context)
+                parsed.browseContext = parsed.browseContext ?? context
+                channelCache.write(parsed, key: channelID, ttl: 900)
+                return parsed
+            } catch is CancellationError { throw CancellationError() }
+            catch let error as YouTubeConnectionError { throw error }
+            catch { try checkCooldown(resource: "The channel’s uploads") }
+        }
         do {
             let html: String
             if let pageHTML { html = pageHTML }
-            else { html = String(decoding: try await data(at: URL(string: "https://www.youtube.com/channel/\(channelID)/videos?hl=en")!, resource: "The channel’s Videos page"), as: UTF8.self) }
-            return try YouTubePages.channel(html, expectedID: channelID)
+            else { html = String(decoding: try await data(at: URL(string: "https://www.youtube.com/channel/\(channelID)/videos?hl=en")!, resource: "The channel’s Videos page", priority: priority), as: UTF8.self) }
+            let parsed = try YouTubePages.channel(html, expectedID: channelID)
+            channelCache.write(parsed, key: channelID, ttl: 900)
+            return parsed
         } catch is CancellationError { throw CancellationError() }
+        catch let error as YouTubeConnectionError { throw error }
         catch {
             let pageError = error
             do {
-                let bytes = try await data(at: URL(string: "https://www.youtube.com/feeds/videos.xml?channel_id=\(channelID)")!, resource: "The channel’s RSS feed")
+                let bytes = try await data(at: URL(string: "https://www.youtube.com/feeds/videos.xml?channel_id=\(channelID)")!, resource: "The channel’s RSS feed", priority: priority)
                 let parsed = try FeedParser.parse(bytes, channelID: channelID)
                 guard parsed.channel.id == channelID else { throw GlassTubeError.message("YouTube returned a different channel’s feed.") }
+                channelCache.write(parsed, key: channelID, ttl: 900)
                 return parsed
             } catch is CancellationError { throw CancellationError() }
             catch { throw pageError }
         }
     }
 
-    private func watchHTML(_ id: String, force: Bool = false) async throws -> String {
+    private func watchHTML(_ id: String, force: Bool = false, priority: RequestPriority = .interactive) async throws -> String {
         guard VideoLink.isVideoID(id) else { throw GlassTubeError.message("Invalid video ID.") }
         if !force, let page = pages[id], Date().timeIntervalSince(page.date) < 300 { return page.html }
-        let html = String(decoding: try await data(at: URL(string: "https://www.youtube.com/watch?v=\(id)&hl=en")!, resource: "This video"), as: UTF8.self)
+        let html = String(decoding: try await data(at: URL(string: "https://www.youtube.com/watch?v=\(id)&hl=en")!, resource: "This video", priority: priority), as: UTF8.self)
         if pages.count >= 6, let oldest = pages.min(by: { $0.value.date < $1.value.date })?.key { pages.removeValue(forKey: oldest) }
         pages[id] = (html, Date())
         return html
     }
 
-    func details(for id: String) async throws -> WatchDetails {
+    func details(for id: String, priority: RequestPriority = .interactive) async throws -> WatchDetails {
         let cached = metadataCache.read(id, as: WatchDetails.self)
         if let cached, cached.isFresh() { return cached.value }
         do {
-            let details = try WatchPage.parse(await watchHTML(id), expectedID: id)
-            metadataCache.write(details, key: id, ttl: 86400)
+            let details = try WatchPage.parse(await watchHTML(id, priority: priority), expectedID: id)
+            metadataCache.write(details, key: id, ttl: 7 * 86400)
             return details
         } catch is CancellationError { throw CancellationError() }
         catch {
@@ -149,8 +197,9 @@ actor YouTubeService {
     }
 
     /// Preserve source order. At most three watch-page requests run at a time.
-    func longForm(_ videos: [Video], limit: Int = .max) async -> (videos: [Video], unverified: Int, shorts: Set<String>, remaining: [Video]) {
+    func longForm(_ videos: [Video], limit: Int = .max, verified: [String: Video] = [:], priority: RequestPriority = .interactive) async -> (videos: [Video], unverified: Int, shorts: Set<String>, remaining: [Video]) {
         var result: [Video] = [], unverified = 0, shorts = Set<String>()
+        var retry: [Video] = []
         var cursor = 0
         while cursor < videos.count {
             if Task.isCancelled || result.count >= limit { break }
@@ -161,17 +210,18 @@ actor YouTubeService {
             await withTaskGroup(of: (Int, Video?, Bool, String?).self) { group in
                 for (index, video) in batch.enumerated() {
                     group.addTask {
+                        if let known = verified[video.id], known.channelID == video.channelID { return (index, known, false, nil) }
                         do {
-                            let details = try await self.details(for: video.id)
+                            let details = try await self.details(for: video.id, priority: priority)
                             return (index, details.isShort ? nil : details.updating(video), false, details.isShort ? video.id : nil)
                         } catch { return (index, nil, true, nil) }
                     }
                 }
                 for await item in group { collected.append(item) }
             }
-            for (_, video, failed, short) in collected.sorted(by: { $0.0 < $1.0 }) {
+            for (index, video, failed, short) in collected.sorted(by: { $0.0 < $1.0 }) {
                 if let video { result.append(video) }
-                if failed { unverified += 1 }
+                if failed { unverified += 1; retry.append(batch[index]) }
                 if let short { shorts.insert(short) }
             }
             if let cooldownUntil, cooldownUntil > Date() {
@@ -179,8 +229,26 @@ actor YouTubeService {
                 let accepted = Set(result.map(\.id)).union(shorts)
                 return (result, unverified, shorts, videos.filter { !accepted.contains($0.id) })
             }
+            // An offline connection or changed watch-page format should not cause
+            // dozens of retries before the cached feed becomes usable.
+            if collected.allSatisfy({ $0.2 }) { break }
         }
-        return (result, unverified, shorts, Array(videos.dropFirst(cursor)))
+        return (result, unverified, shorts, retry + Array(videos.dropFirst(cursor)))
+    }
+
+    func verify(_ feed: ParsedFeed, limit: Int, known: [String: Video], priority: RequestPriority = .interactive) async -> VerifiedFeed {
+        let checked = await longForm(feed.videos, limit: limit, verified: known, priority: priority)
+        var next = feed.continuation ?? VideoContinuation()
+        next.pending = checked.remaining + next.pending
+        let result = ParsedFeed(channel: feed.channel, videos: checked.videos, continuation: next.hasMore ? next : nil, browseContext: feed.browseContext)
+        return VerifiedFeed(feed: result, unverified: checked.unverified, shorts: checked.shorts)
+    }
+
+    func refreshedFeed(channelID: String, force: Bool, limit: Int, known: [String: Video]) async throws -> VerifiedFeed {
+        let page = try await feed(channelID: channelID, force: force, priority: .background)
+        let result = await verify(page, limit: limit, known: known, priority: .background)
+        try Task.checkCancellation()
+        return result
     }
 
     static func normalizedQuery(_ input: String) -> String {
@@ -224,7 +292,7 @@ actor YouTubeService {
         }
         guard let token = cursor.token, let version = cursor.clientVersion else { return VideoPage(videos: [], continuation: nil) }
         let body = try JSONSerialization.data(withJSONObject: ["context": ["client": ["clientName": "WEB", "clientVersion": version, "hl": "en", "gl": "US"]], "continuation": token])
-        let bytes = try await data(at: URL(string: "https://www.youtube.com/youtubei/v1/\(endpoint)")!, resource: "The next page", body: body)
+        let bytes = try await data(at: URL(string: "https://www.youtube.com/youtubei/v1/\(endpoint)?prettyPrint=false")!, resource: "The next page", body: body)
         var page = try YouTubePages.videoContinuation(bytes, clientVersion: version)
         if page.continuation?.token == token { page.continuation = nil }
         return page
@@ -280,6 +348,6 @@ actor YouTubeService {
     }
 
     func clearCache() {
-        metadataCache.clear(); searchCache.clear(); commentCache.clear(); pages.removeAll()
+        metadataCache.clear(); searchCache.clear(); commentCache.clear(); channelCache.clear(); pages.removeAll()
     }
 }

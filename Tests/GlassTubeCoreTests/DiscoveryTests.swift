@@ -160,4 +160,76 @@ final class DiscoveryTests: XCTestCase {
         let restored = try JSONDecoder().decode(SearchResults.self, from: JSONEncoder().encode(original))
         XCTAssertEqual(restored.continuation?.identity, original.continuation?.identity)
     }
+
+    func testChannelCacheSurvivesRestartAndRefreshUsesAdvertisedJSONEndpoint() async throws {
+        let directory = temporary(); defer { try? FileManager.default.removeItem(at: directory) }
+        let source = try String(decoding: fixture("channel", "html"), as: UTF8.self)
+        let html = source.replacingOccurrences(of: "\"selected\": true", with: "\"selected\": true, \"endpoint\": {\"browseEndpoint\": {\"browseId\": \"\(id)\", \"params\": \"videos-from-server\"}}")
+            + #"<script>"INNERTUBE_CONTEXT":{"client":{"clientVersion":"test-version"}}</script>"#
+        let json = try JSONSerialization.data(withJSONObject: WatchPage.object(in: html, after: "ytInitialData ="))
+        var calls: [String] = []
+        StubProtocol.respond = { request in
+            calls.append(request.url!.path)
+            if request.httpMethod == "POST" {
+                let items = URLComponents(url: request.url!, resolvingAgainstBaseURL: false)?.queryItems
+                XCTAssertEqual(items?.first(where: { $0.name == "prettyPrint" })?.value, "false")
+                XCTAssertTrue(items?.first(where: { $0.name == "fields" })?.value?.contains("thumbnailBadgeViewModel(text)") == true)
+                return (200, json)
+            }
+            return (200, Data(html.utf8))
+        }
+        let first = try await service(directory).feed(channelID: id)
+        XCTAssertEqual(first.browseContext?.params, "videos-from-server")
+        let restarted = service(directory)
+        let cached = try await restarted.feed(channelID: id)
+        XCTAssertEqual(cached.videos.map(\.id), first.videos.map(\.id)); XCTAssertEqual(calls.count, 1)
+        let fresh = try await restarted.feed(channelID: id, force: true)
+        XCTAssertEqual(fresh.videos.map(\.id), first.videos.map(\.id))
+        XCTAssertEqual(calls, ["/channel/\(id)/videos", "/youtubei/v1/browse"])
+    }
+
+    func testVerifiedUploadsNeedNoWatchRequestsAndOlderCandidatesStayLazy() async throws {
+        let directory = temporary(); defer { try? FileManager.default.removeItem(at: directory) }
+        let feed = try YouTubePages.channel(String(decoding: fixture("channel", "html"), as: UTF8.self), expectedID: id)
+        var known = Dictionary(uniqueKeysWithValues: feed.videos.prefix(2).map { ($0.id, $0) })
+        known[feed.videos[0].id]?.summary = "Previously verified description"
+        StubProtocol.respond = { _ in XCTFail("A saved upload must not be downloaded again"); throw URLError(.notConnectedToInternet) }
+        let result = await service(directory).verify(feed, limit: 2, known: known, priority: .background)
+        XCTAssertEqual(result.feed.videos.count, 2); XCTAssertEqual(result.unverified, 0)
+        XCTAssertEqual(result.feed.videos.first?.summary, "Previously verified description")
+        XCTAssertEqual(result.feed.continuation?.pending.map(\.id), [feed.videos[2].id])
+    }
+
+    func testFailedShortVerificationStaysRetryableWithoutShowingTheVideo() async throws {
+        let directory = temporary(); defer { try? FileManager.default.removeItem(at: directory) }
+        StubProtocol.respond = { _ in throw URLError(.notConnectedToInternet) }
+        let candidates = [Video.youtube("aqz-KE-bpKQ")]
+        let result = await service(directory).longForm(candidates, limit: 2)
+        XCTAssertTrue(result.videos.isEmpty); XCTAssertEqual(result.unverified, 1)
+        XCTAssertEqual(result.remaining.map(\.id), candidates.map(\.id))
+    }
+
+    func testOfflineChannelStopsWithoutRetryingEverySource() async throws {
+        let directory = temporary(); defer { try? FileManager.default.removeItem(at: directory) }
+        var calls = 0
+        StubProtocol.respond = { _ in calls += 1; throw URLError(.notConnectedToInternet) }
+        do { _ = try await service(directory).feed(channelID: id); XCTFail("Expected offline error") }
+        catch { XCTAssertTrue(error is YouTubeConnectionError) }
+        XCTAssertEqual(calls, 1)
+    }
+
+    func testBrokenConnectionStopsVerificationAfterOneBatch() async throws {
+        let directory = temporary(); defer { try? FileManager.default.removeItem(at: directory) }
+        let lock = NSLock(); var calls = 0
+        StubProtocol.respond = { _ in
+            lock.lock(); calls += 1; lock.unlock()
+            throw URLError(.timedOut)
+        }
+        let config = URLSessionConfiguration.ephemeral; config.protocolClasses = [StubProtocol.self]
+        let service = YouTubeService(session: URLSession(configuration: config), cacheDirectory: directory, scheduler: RequestScheduler(interval: 0))
+        let candidates = (0..<20).map { Video.youtube(String(format: "video%06d", $0)) }
+        let checked = await service.longForm(candidates)
+        XCTAssertEqual(calls, 3); XCTAssertTrue(checked.videos.isEmpty)
+        XCTAssertEqual(checked.remaining.map(\.id), candidates.map(\.id))
+    }
 }

@@ -9,8 +9,9 @@ Source: https://github.com/mannanshukla/glasstube
 
 ## Features
 
-- Follow channels by handle, channel URL, ID or RSS URL. Videos pages are the
-  primary source, with RSS as a fallback. Subscriptions and history stay local.
+- Follow channels by handle, channel URL, ID or RSS URL. Videos pages bootstrap
+  compact channel JSON requests, with RSS as a fallback. Subscriptions and
+  history stay local.
 - The main feed is chronological. Recommendations and Discover are off by
   default, including when upgrading from older versions. Optional discovery
   can be enabled in Settings, with topic filters and a written interests profile.
@@ -20,7 +21,9 @@ Source: https://github.com/mannanshukla/glasstube
   verified results per page. Read public comments without signing in.
 - AetherEngine plays separate YouTube video/audio tracks through an on-device
   DASH manifest. Maximum quality is selectable from 360p through 2160p, subject
-  to source availability. The default is 1080p.
+  to source availability. The default maximum is 1080p. Adaptive quality starts
+  at up to 720p on cellular and 480p in Low Data Mode; it respects a lower maximum
+  or an explicit opt-out from adaptation.
 - Native glass controls, portrait/landscape video, speed, seeking, resume,
   a mini-player, background audio and system Now Playing controls.
 - Swipe horizontally anywhere on the video to seek. Move your finger vertically
@@ -32,6 +35,11 @@ Source: https://github.com/mannanshukla/glasstube
   automatic quality reduction preserves position and stops retry loops.
 - Watch Later, Continue Watching, history and local video/audio imports. Imported
   files continue to resolve when iOS changes the app's container during updates.
+- Bounded parallel feed refresh, cached verified uploads, and smaller lazy pages
+  on cellular. Playback startup and a depleted cellular buffer pause queued
+  background requests. Thumbnails are cached, downsampled off the UI thread,
+  and cancelled when their last visible consumer leaves. Library saves are
+  coalesced and written atomically off the UI thread.
 - Optional SponsorBlock sponsor skipping with Undo. Off by default.
 - Block channels, hide videos, and reverse those decisions in Settings. A
   conservative metadata filter can hide explicitly disclosed AI-generated video
@@ -95,16 +103,29 @@ prewritten public topic queries; raw interests/history are not sent as prompts.
 Optional ranking uses Apple's on-device NaturalLanguage embeddings with a
 lexical fallback. It is not a generative model.
 
-Disposable caches are bounded: metadata 300 entries (fresh 24 hours, usable for
-7 days during failures), first search pages 20 queries (1 hour), first comment
+Disposable caches are bounded: metadata 1,200 entries (7 days), channel listings
+200 entries (15 minutes, with browse context reusable for 7 days), first search
+pages 20 queries (1 hour), first comment
 pages 30 videos (10 minutes), discovery 10 snapshots of at most 300 videos
 (6 hours), player JavaScript 3 exact versions (30 days), resolved URLs 12 in
 memory (15 minutes maximum, with an expiry safety margin). Feed persistence is
-limited to 100 uploads per channel and history to 150 entries.
+limited to 100 uploads per channel and history to 150 entries. Thumbnail caching
+uses up to 24 MiB of decoded images, 8 MiB of HTTP memory cache and 100 MiB on disk.
 
-Requests are paced. HTTP 429 pauses further YouTube requests, honors Retry-After
+Metadata requests start at most once per second, with at most three in flight
+and at most two background transfers. Interactive requests go ahead of queued
+refreshes. Refresh uses two channel workers on cellular and three on Wi-Fi,
+initially verifies two/four uploads per channel, and defers older candidates to
+six/twelve-item pages. Already verified feed entries need no new watch request.
+Channel JSON requests select only the fields the parser consumes. HTTP 429
+pauses further YouTube requests, honors Retry-After
 or uses a 15-minute cooldown, and persists across restarts. Already verified
 metadata can still be reused. Clearing caches does not erase a server cooldown.
+Offline failures stop refresh instead of retrying every subscription and source.
+
+For everyday sideloading, build with `-configuration Release` to enable compiler
+optimizations and omit debug diagnostics. See VERIFICATION.txt for measured
+slow-response tests and the scope of device checks.
 
 ## Limits
 

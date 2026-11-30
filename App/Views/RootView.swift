@@ -87,7 +87,7 @@ struct RootView: View {
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
             if args.contains("--import-subscriptions") {
-                do { try library.importSubscriptions(at: URL.documentsDirectory.appendingPathComponent("SubscriptionImport.json")) }
+                do { try await library.importSubscriptions(at: URL.documentsDirectory.appendingPathComponent("SubscriptionImport.json")) }
                 catch { library.storageError = error.localizedDescription }
             }
             if let index = args.firstIndex(of: "--open-video"), args.indices.contains(index + 1), let link = try? VideoLink.parse(args[index + 1]) { open(link) }
@@ -99,7 +99,7 @@ struct RootView: View {
             #if DEBUG
             if args.contains("--skip-refresh") { return }
             #endif
-            if library.data.lastRefresh.map({ Date().timeIntervalSince($0) > 900 }) ?? true { await library.refresh() }
+            if library.data.lastRefresh.map({ Date().timeIntervalSince($0) > 900 }) ?? true { await library.refresh(force: false) }
         }
         .task(id: library.data.recommendationsEnabled) {
             if library.data.recommendationsEnabled { await library.prepareDiscovery() }
@@ -213,7 +213,7 @@ struct VideoCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Button(action: play) {
                 ZStack(alignment: .bottomTrailing) {
-                    Thumbnail(url: video.thumbnailURL).aspectRatio(16 / 9, contentMode: .fit).clipShape(.rect(cornerRadius: 12))
+                    Thumbnail(url: video.thumbnailURL, pixels: library.network.policy.conservesData ? 480 : 720).aspectRatio(16 / 9, contentMode: .fit).clipShape(.rect(cornerRadius: 12))
                     if let duration = video.duration, duration > 0 {
                         Text(duration.playbackTime).font(.caption.monospacedDigit().weight(.medium)).padding(.horizontal, 6).padding(.vertical, 3).background(.black.opacity(0.75), in: .rect(cornerRadius: 5)).foregroundStyle(.white).padding(8)
                     }
@@ -258,10 +258,28 @@ struct VideoActions: View {
 
 struct Thumbnail: View {
     let url: URL?
+    var pixels = 640
+    @State private var bitmap: UIImage?
     var body: some View {
         Color.secondary.opacity(0.10).overlay {
-            AsyncImage(url: url) { image in image.resizable().scaledToFill() } placeholder: { Image(systemName: "play.rectangle").font(.title2).foregroundStyle(.tertiary) }
+            if let bitmap { Image(uiImage: bitmap).resizable().scaledToFill() }
+            else { Image(systemName: "play.rectangle").font(.title2).foregroundStyle(.tertiary) }
         }.clipped()
+        .task(id: "\(url?.absoluteString ?? ""):\(pixels)") {
+            bitmap = nil
+            guard let url else { return }
+            do {
+                if let cached = await ThumbnailPipeline.shared.cachedImage(at: url, pixels: pixels) {
+                    try Task.checkCancellation(); bitmap = cached; return
+                }
+                // Don't fetch rows that merely pass through the prefetch region.
+                try await Task.sleep(for: .milliseconds(120))
+                let image = try await ThumbnailPipeline.shared.image(at: url, pixels: pixels)
+                try Task.checkCancellation()
+                bitmap = image
+            } catch { }
+        }
+        .onDisappear { bitmap = nil }
     }
 }
 
@@ -272,7 +290,7 @@ struct MiniPlayer: View {
         HStack(spacing: 10) {
             Button { playback.expand() } label: {
                 HStack(spacing: 10) {
-                    Thumbnail(url: session.video.thumbnailURL).frame(width: 48, height: 36).clipShape(.rect(cornerRadius: 5))
+                    Thumbnail(url: session.video.thumbnailURL, pixels: 144).frame(width: 48, height: 36).clipShape(.rect(cornerRadius: 5))
                     VStack(alignment: .leading, spacing: 2) {
                         Text(session.video.title).font(.subheadline.weight(.medium)).lineLimit(1)
                         Text(session.opening ? "Opening…" : session.video.channelName).font(.caption).foregroundStyle(.secondary).lineLimit(1)

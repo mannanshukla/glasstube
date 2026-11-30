@@ -3,10 +3,11 @@ import Foundation
 import FoundationXML
 #endif
 
-struct ParsedFeed: Sendable {
+struct ParsedFeed: Codable, Sendable {
     let channel: Channel
     let videos: [Video]
     var continuation: VideoContinuation?
+    var browseContext: ChannelBrowseContext?
 }
 
 final class FeedParser: NSObject, XMLParserDelegate {

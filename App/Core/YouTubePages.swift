@@ -1,5 +1,10 @@
 import Foundation
 
+struct ChannelBrowseContext: Codable, Sendable {
+    let clientVersion: String
+    let params: String
+}
+
 struct VideoContinuation: Codable, Sendable {
     var pending: [Video] = []
     var token: String?
@@ -98,6 +103,13 @@ enum YouTubePages {
     }
     static func channel(_ html: String, expectedID: String) throws -> ParsedFeed {
         let root = try WatchPage.object(in: html, after: "ytInitialData =")
+        return try channel(root, expectedID: expectedID, clientVersion: clientVersion(html))
+    }
+    static func channelResponse(_ data: Data, expectedID: String, context: ChannelBrowseContext) throws -> ParsedFeed {
+        guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw GlassTubeError.message("YouTube returned an unreadable channel.") }
+        return try channel(root, expectedID: expectedID, clientVersion: context.clientVersion)
+    }
+    private static func channel(_ root: [String: Any], expectedID: String, clientVersion: String?) throws -> ParsedFeed {
         guard let meta = objects(root, key: "channelMetadataRenderer").first, meta["externalId"] as? String == expectedID else { throw GlassTubeError.message("That YouTube channel couldn’t be found.") }
         let tabs = objects(root, key: "tabRenderer")
         guard let videosTab = tabs.first(where: { ($0["title"] as? String)?.lowercased() == "videos" }) else {
@@ -111,8 +123,14 @@ enum YouTubePages {
         if videos.isEmpty, let grid = objects(videosTab, key: "richGridRenderer").first, let contents = grid["contents"] as? [Any], !contents.isEmpty {
             throw GlassTubeError.message("YouTube returned an unfamiliar channel layout. Try again later.")
         }
-        let next = VideoContinuation(pending: Array(videos.dropFirst(20)), token: nextToken(videosTab["content"] ?? [:]), clientVersion: clientVersion(html))
-        return ParsedFeed(channel: channel, videos: Array(videos.prefix(20)), continuation: next.hasMore ? next : nil)
+        let next = VideoContinuation(pending: Array(videos.dropFirst(20)), token: nextToken(videosTab["content"] ?? [:]), clientVersion: clientVersion)
+        let endpoint = (videosTab["endpoint"] as? [String: Any])?["browseEndpoint"] as? [String: Any]
+        var context: ChannelBrowseContext?
+        if let clientVersion, let params = endpoint?["params"] as? String, !params.isEmpty,
+           endpoint?["browseId"] as? String == expectedID {
+            context = ChannelBrowseContext(clientVersion: clientVersion, params: params)
+        }
+        return ParsedFeed(channel: channel, videos: Array(videos.prefix(20)), continuation: next.hasMore ? next : nil, browseContext: context)
     }
     static func videoContinuation(_ data: Data, clientVersion: String) throws -> VideoPage {
         guard let root = try JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw GlassTubeError.message("YouTube returned an unreadable page.") }

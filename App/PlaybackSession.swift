@@ -27,6 +27,9 @@ final class PlaybackSession {
     private var currentResolution = 1080
     @ObservationIgnored private var library: LibraryStore?
     private var closed = false
+    private let bandwidthID = UUID()
+    private var bandwidthHeld = false
+    @ObservationIgnored private var bandwidthTask: Task<Void, Never>?
     #if DEBUG
     private var lastDiagnostic = Date.distantPast
     #endif
@@ -45,7 +48,7 @@ final class PlaybackSession {
 
     func open(library: LibraryStore, force: Bool = false) async {
         recoveryTask?.cancel(); recoveryTask = nil; recovery = PlaybackRecovery()
-        currentResolution = library.data.preferredResolution
+        currentResolution = library.network.policy.initialResolution(maximum: library.data.preferredResolution, adaptive: library.data.adaptiveQuality)
         if media == nil { userPaused = false }
         await openMedia(library: library, force: force, recovering: false)
     }
@@ -59,14 +62,18 @@ final class PlaybackSession {
         engine.setPaused(true)
         progress.resetSample()
         engine.tick = { [weak self] in self?.tick() }
+        let startupID = UUID(), service = library.service
+        await service.holdBackground(startupID)
+        defer { Task { await service.resumeBackground(startupID) } }
         do {
             let media: ResolvedMedia
             if video.isYouTube {
+                async let resolved = StreamResolver.shared.resolve(video.id, resolution: currentResolution, force: force)
                 let details = try await library.service.details(for: video.id)
                 try Task.checkCancellation()
                 guard !details.isShort else { throw GlassTubeError.message("Shorts are hidden in GlassTube.") }
                 video = details.updating(video)
-                media = try await StreamResolver.shared.resolve(video.id, resolution: currentResolution, force: force)
+                media = try await resolved
             } else { media = ResolvedMedia(videoURL: video.url, audioURL: nil, quality: "Original") }
             try Task.checkCancellation()
             guard !closed, request == requestID else { return }
@@ -75,7 +82,7 @@ final class PlaybackSession {
             if let resolution = Int(media.quality.dropLast()), resolution > 0 { currentResolution = min(currentResolution, resolution) }
             engine.setSpeed(speed)
             engine.setBackgroundPlayback(library.data.backgroundPlayback)
-            try await engine.load(media: media, start: position, paused: userPaused)
+            try await engine.load(media: media, start: position, paused: userPaused, policy: library.network.policy)
             guard !closed, request == requestID else { return }
             opening = false; reconnecting = false
             configureSponsorBlock(library.data.sponsorBlockEnabled)
@@ -118,6 +125,9 @@ final class PlaybackSession {
     }
 
     private func tick() {
+        let needsBandwidth = library?.network.policy.conservesData == true && !userPaused && !engine.ended && message == nil
+            && (opening || buffering || library?.network.policy.shouldYieldFeed(bufferedSeconds: engine.bufferedSeconds, wasYielding: bandwidthHeld) == true)
+        reserveBandwidth(needsBandwidth)
         progress.sample(position: position, playing: loaded && !opening && !paused && !buffering, speed: speed)
         if library?.data.sponsorBlockEnabled == true, !paused, let segment = SponsorSegment.skip(at: position, duration: duration, segments: segments, ignored: ignored) {
             for item in segments where item.start >= segment.start && item.start < segment.end { ignored.insert(item.id) }
@@ -162,9 +172,20 @@ final class PlaybackSession {
         library?.record(video, position: position, duration: duration, watchedSeconds: progress.takeSeconds())
         lastSave = Date()
     }
+    private func reserveBandwidth(_ needed: Bool) {
+        guard needed != bandwidthHeld, let service = library?.service else { return }
+        bandwidthHeld = needed
+        let previous = bandwidthTask, id = bandwidthID
+        bandwidthTask = Task {
+            await previous?.value
+            if needed { await service.holdBackground(id) }
+            else { await service.resumeBackground(id) }
+        }
+    }
     func close() {
         guard !closed else { return }
         closed = true; requestID = UUID(); sponsorTask?.cancel(); recoveryTask?.cancel(); recoveryTask = nil
+        reserveBandwidth(false)
         savePosition(); library?.updateRecommendations()
         pip.shutdown(); engine.stop(); didUpdate = nil
     }

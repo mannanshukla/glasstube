@@ -14,19 +14,22 @@ struct VideoImpression: Codable, Sendable {
 /// Conservative metadata rules, not a trained audiovisual authenticity detector.
 /// Only explicit production disclosures trigger automatic exclusion.
 enum ContentFilter {
-    static func disclosure(_ video: Video) -> String? {
-        guard video.isYouTube else { return nil }
-        let text = (video.summary ?? "").replacingOccurrences(of: "‑", with: "-").replacingOccurrences(of: "–", with: "-")
-        let patterns = [
+    private static let patterns = [
             #"\b(?:this|the entire|all of the) (?:video|film|footage|animation|visuals)(?: (?:was|is|were|are))? (?:entirely |fully |100% )?(?:ai[- ]generated|generated (?:with|using|by) (?:ai|artificial intelligence|sora|veo|runway))\b"#,
             #"\b(?:narration|voiceover|voice-over|voice over)(?: (?:was|is))? (?:entirely |fully )?(?:ai[- ]generated|generated (?:with|using|by) (?:ai|artificial intelligence|elevenlabs))\b"#,
             #"\b(?:ai[- ]generated (?:visuals|footage|narration|voiceover)) (?:are |were )?used (?:in|throughout) this video\b"#
-        ]
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: .caseInsensitive) }
+    private static let negation = try! NSRegularExpression(pattern: #"\b(?:not|never|no|without|isn't|wasn't|aren't)\b"#, options: .caseInsensitive)
+
+    static func disclosure(_ video: Video) -> String? {
+        guard video.isYouTube, let summary = video.summary,
+              summary.range(of: "generated", options: .caseInsensitive) != nil else { return nil }
+        let text = summary.replacingOccurrences(of: "‑", with: "-").replacingOccurrences(of: "–", with: "-")
         // Evaluate sentences independently so a nearby negation does not become a positive label.
         for sentence in text.components(separatedBy: CharacterSet(charactersIn: ".!?\n")) {
-            let lower = sentence.lowercased()
-            if lower.range(of: #"\b(?:not|never|no|without|isn't|wasn't|aren't)\b"#, options: .regularExpression) != nil { continue }
-            if patterns.contains(where: { lower.range(of: $0, options: .regularExpression) != nil }) {
+            let range = NSRange(sentence.startIndex..., in: sentence)
+            if negation.firstMatch(in: sentence, range: range) != nil { continue }
+            if patterns.contains(where: { $0.firstMatch(in: sentence, range: range) != nil }) {
                 return "Synthetic visuals or narration disclosed"
             }
         }

@@ -41,7 +41,7 @@ import AVFoundation
     }
     deinit { timer?.invalidate(); seekTask?.cancel() }
 
-    func load(media: ResolvedMedia, start: Double, paused: Bool) async throws {
+    func load(media: ResolvedMedia, start: Double, paused: Bool, policy: FeedLoadingPolicy = FeedLoadingPolicy()) async throws {
         guard !stopped, let player else { throw GlassTubeError.message(error ?? "The video player couldn’t start.") }
         PlaybackRuntime.owner = id
         error = nil; loaded = false; ended = false; buffering = true; position = max(0, start); self.paused = paused
@@ -53,7 +53,7 @@ import AVFoundation
         guard !stopped, PlaybackRuntime.owner == id else { throw CancellationError() }
         var options = LoadOptions()
         options.httpHeaders = ["User-Agent": "Mozilla/5.0"]
-        options.forwardBufferSegments = 8
+        options.forwardBufferSegments = policy.forwardBufferSegments
         options.sessionCacheByteBudget = 128 * 1024 * 1024
         options.sessionCacheHardLimitBytes = 192 * 1024 * 1024
         options.sessionCacheFreeReserveBytes = 250 * 1024 * 1024

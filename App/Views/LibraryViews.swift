@@ -87,7 +87,7 @@ struct VideoListRow: View {
     var body: some View {
         Button(action: play) {
             HStack(spacing: 12) {
-                Thumbnail(url: video.thumbnailURL).frame(width: 100, height: 60).clipShape(.rect(cornerRadius: 10))
+                Thumbnail(url: video.thumbnailURL, pixels: 300).frame(width: 100, height: 60).clipShape(.rect(cornerRadius: 10))
                 VStack(alignment: .leading, spacing: 5) {
                     Text(video.title).font(.subheadline.weight(.medium)).foregroundStyle(.primary).lineLimit(2)
                     Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
@@ -213,12 +213,13 @@ struct SettingsView: View {
                         clearingCache = true
                         Task {
                             await library.service.clearCache(); await StreamResolver.shared.clearCache()
+                            await ThumbnailPipeline.shared.clear()
                             await library.clearDiscoveryCache()
                             clearingCache = false; cacheCleared = true
                         }
                     }.disabled(clearingCache)
                 }
-                Section("GlassTube 0.4") {
+                Section("GlassTube 0.4.1") {
                     NavigationLink("Open-source credits") { CreditsView() }
                 }
             }
