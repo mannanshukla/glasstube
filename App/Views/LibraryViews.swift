@@ -219,7 +219,7 @@ struct SettingsView: View {
                         }
                     }.disabled(clearingCache)
                 }
-                Section("GlassTube 0.4.1") {
+                Section("GlassTube 0.4.2") {
                     NavigationLink("Open-source credits") { CreditsView() }
                 }
             }

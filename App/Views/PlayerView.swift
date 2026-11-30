@@ -15,19 +15,19 @@ struct PlayerView: View {
     @State private var scrub: PlayerScrubbing?
     @State private var gestureNotice: String?
     @State private var noticeTask: Task<Void, Never>?
-    private var showControls: Bool { controlsVisible || !activeMenus.isEmpty || session.paused || session.opening || session.message != nil || session.engine.error != nil }
+    private var showControls: Bool { controlsVisible || !activeMenus.isEmpty || session.message != nil || session.engine.error != nil }
 
     var body: some View {
         GeometryReader { geometry in
             let landscape = geometry.size.width > geometry.size.height
             ZStack {
-                Color.black.ignoresSafeArea()
+                Color.black.ignoresSafeArea().onTapGesture(perform: toggleControls)
                 if landscape {
                     video.frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(.rect)
                         .ignoresSafeArea()
                         VStack {
-                            header.padding(.horizontal, 20).padding(.top, 8)
+                            header(landscape: true).padding(.horizontal, 20).padding(.top, 8)
                             Spacer()
                             VStack(spacing: 8) { sponsorNotice; transport(compact: true) }
                                 .padding(.horizontal, 18).padding(.vertical, 10)
@@ -39,7 +39,10 @@ struct PlayerView: View {
                         .accessibilityHidden(!showControls)
                 } else {
                     VStack(spacing: 0) {
-                        header.padding(.horizontal, 20).padding(.top, 8)
+                        header(landscape: false).padding(.horizontal, 20).padding(.top, 8)
+                            .opacity(showControls ? 1 : 0)
+                            .allowsHitTesting(showControls)
+                            .accessibilityHidden(!showControls)
                         Spacer(minLength: 12)
                         video.aspectRatio(16 / 9, contentMode: .fit)
                         Spacer(minLength: 20)
@@ -65,6 +68,9 @@ struct PlayerView: View {
                                 Button { library.toggleSaved(session.video) } label: { Image(systemName: library.data.saved.contains(where: { $0.id == session.video.id }) ? "bookmark.fill" : "bookmark").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Watch Later")
                             }
                         }.padding(.horizontal, 24).padding(.bottom, 28)
+                            .opacity(showControls ? 1 : 0)
+                            .allowsHitTesting(showControls)
+                            .accessibilityHidden(!showControls)
                     }
                 }
                 if let error = session.message ?? session.engine.error, !session.opening {
@@ -78,6 +84,8 @@ struct PlayerView: View {
             }
         }
         .preferredColorScheme(.dark).foregroundStyle(.white).tint(.white)
+        .statusBarHidden()
+        .persistentSystemOverlays(showControls ? .automatic : .hidden)
         .onAppear { playback.presentationChanged(); scheduleHide() }
         .onDisappear { hideTask?.cancel(); noticeTask?.cancel() }
         .onChange(of: session.paused) { _, paused in if paused { controlsVisible = true }; scheduleHide() }
@@ -96,7 +104,7 @@ struct PlayerView: View {
         ZStack {
             MediaSurface(engine: session.engine).frame(maxWidth: .infinity, maxHeight: .infinity)
             PlayerGestures(enabled: activeMenus.isEmpty && !comments && !details && !sharing,
-                tap: { controlsVisible.toggle(); scheduleHide() }, doubleTap: skipGesture,
+                tap: toggleControls, doubleTap: skipGesture,
                 pan: scrubGesture, pinch: { session.engine.setFill($0) })
             if showControls && scrub == nil && !session.opening && session.message == nil && session.engine.error == nil {
                 transportButtons
@@ -114,11 +122,20 @@ struct PlayerView: View {
             }
         }
     }
-    private var header: some View {
-        HStack {
+    private func header(landscape: Bool) -> some View {
+        HStack(spacing: 12) {
             Button { playback.minimize() } label: { Image(systemName: "chevron.down").font(.headline).frame(width: 44, height: 44) }.buttonStyle(.glass).accessibilityLabel("Minimize player")
-            Spacer()
-            if !session.displayQuality.isEmpty { Text(session.displayQuality).font(.caption.weight(.medium)).foregroundStyle(.secondary) }
+            if landscape {
+                Button { details = true } label: {
+                    Text(session.video.title).font(.headline).lineLimit(1).truncationMode(.tail)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .padding(.horizontal, 16)
+                }.buttonStyle(.plain).glassEffect(.regular, in: .capsule)
+                    .accessibilityLabel("Video details, \(session.video.title)")
+            } else {
+                Spacer()
+                if !session.displayQuality.isEmpty { Text(session.displayQuality).font(.caption.weight(.medium)).foregroundStyle(.secondary) }
+            }
             if PictureInPicture.supported {
                 Button { playback.startPictureInPicture() } label: { Image(systemName: "pip.enter").frame(width: 44, height: 44) }.buttonStyle(.glass).disabled(!session.loaded || session.opening || session.pip.usesPlayer).accessibilityLabel("Picture in Picture")
             }
@@ -191,7 +208,13 @@ struct PlayerView: View {
                     }
                 }
             HStack { Text((seeking ? seekPosition : session.position).playbackTime); Spacer(); Text(session.duration.playbackTime) }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            if compact { HStack { speedMenu; Spacer(); Text(session.video.title).font(.caption).lineLimit(1).foregroundStyle(.secondary) } }
+            if compact {
+                HStack {
+                    speedMenu
+                    Spacer()
+                    if !session.displayQuality.isEmpty { Text(session.displayQuality).font(.caption.weight(.medium)).foregroundStyle(.secondary) }
+                }
+            }
         }
     }
     private var transportButtons: some View {
@@ -209,6 +232,10 @@ struct PlayerView: View {
         gestureNotice = delta < 0 ? "−10 s" : "+10 s"
         noticeTask?.cancel()
         noticeTask = Task { do { try await Task.sleep(for: .milliseconds(650)) } catch { return }; gestureNotice = nil }
+    }
+    private func toggleControls() {
+        withAnimation(.easeInOut(duration: 0.2)) { controlsVisible.toggle() }
+        scheduleHide()
     }
     private func scrubGesture(_ translation: CGPoint, _ width: CGFloat, _ ended: Bool, _ cancelled: Bool) {
         if scrub == nil && !ended && abs(translation.x) > max(12, abs(translation.y) * 1.2), session.loaded, session.duration > 0 {

@@ -26,6 +26,8 @@ Source: https://github.com/mannanshukla/glasstube
   or an explicit opt-out from adaptation.
 - Native glass controls, portrait/landscape video, speed, seeking, resume,
   a mini-player, background audio and system Now Playing controls.
+- Tap to hide or reveal all player text and controls, including while paused.
+  The compact landscape title opens full video details when tapped.
 - Swipe horizontally anywhere on the video to seek. Move your finger vertically
   while scrubbing for finer control. Double-tap either side for ten seconds,
   double-tap the center to play/pause, swipe down to minimize, pinch to fit/fill.

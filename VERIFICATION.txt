@@ -1,3 +1,24 @@
+GlassTube 0.4.2 — player interface follow-up, November 29, 2026
+
+  Portrait taps now hide/reveal the complete player interface: header, title,
+  channel, transport, comments, and saved-item controls. Hidden controls cannot
+  intercept touches or remain in the accessibility tree. Black areas around
+  the video also toggle the interface. Manual hiding works while paused.
+  Landscape shows a single-line title in a compact glass header within the safe
+  area. Tapping it opens full video details. Quality now sits beside the speed
+  control below the timeline; the duplicate small title is removed.
+  The player hides the status bar and requests hidden system overlays when its
+  controls are hidden. Video layout remains stable across visibility changes.
+  Native simulator UI checks passed: automatic hide, tap to reveal, pause,
+  manual hide while paused, rotation, landscape title/details, and return to
+  portrait. Simulator Debug and signed iPhone Release builds succeeded.
+  Version 0.4.2, bundle build 7, installed and launched on the unlocked physical
+  iPhone. The complete decoded library matched before and after installation.
+  Core logic is unchanged from the 64 passing tests for 0.4.1.
+  Evidence: build/player-chrome-simulator-build.log, player-chrome-device-build.log,
+  performance-unlocked-launch.json, phone-unlocked-playback-a.json and
+  phone-unlocked-playback-b.json. Device library snapshots remain local only.
+
 GlassTube 0.4.1 — verified November 29, 2026
 
 Cellular performance update
@@ -40,8 +61,12 @@ Performance measurements and checks
   Version 0.4.1, bundle build 6, was installed over the existing iPhone app.
   The full decoded library matched before and after installation, including
   all current subscriptions, local imports, history, saved items and settings.
-  iOS rejected the final physical-phone launch request because the phone was
-  locked. Installation succeeded; open the app after unlocking to exercise it.
+  The initial launch check was blocked by the locked phone. After unlocking,
+  Release 0.4.1 launched and remained running. A user-selected YouTube video
+  advanced from 0.30 to 46.00 s over 45.75 s of wall time, with 41.14 s of watch
+  time saved. Refresh completed and all 72 channel listings were cached.
+  This confirms real-device playback/progress persistence, not a controlled
+  cellular throughput or buffering benchmark.
   A controlled physical-phone cellular comparison and a long background/PiP soak
   have not been performed for this update. Website screenshots remain unchanged.
   Evidence: build/performance-core-tests.log, performance-live-check.log,
