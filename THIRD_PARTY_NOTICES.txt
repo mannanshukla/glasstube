@@ -28,6 +28,19 @@ SponsorBlock
 Optional API: https://sponsor.ajay.app
 No SponsorBlock client code is vendored.
 
+HackerTube catalog
+Public API and dataset: https://hackertube.org
+Schema and license: https://hackertube.org/download/DATA.md
+Open Data Commons Attribution License (ODC-By) version 1.0:
+https://opendatacommons.org/licenses/by/1-0/
+Derived from the open-index Hacker News dataset:
+https://huggingface.co/datasets/open-index/hacker-news
+Hacker News data is provided by Y Combinator. Comments remain their authors'
+work; video titles and channel names belong to their respective creators.
+GlassTube caches small catalog pages and uses factual video metadata only.
+It does not include the generated summaries, embeddings, or comment corpus.
+HackerTube, YouTube and Y Combinator are not affiliated with GlassTube.
+
 Website demonstration footage and frame
 Actual app screenshots display demonstration footage and thumbnails from NASA's
 Image and Video Library, including Earth from Space in 4K, Expedition 65 Edition.

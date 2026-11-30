@@ -1,3 +1,40 @@
+GlassTube 0.5.0 — playlists and HackerTube, November 29, 2026
+
+  Local playlists support creation, rename, adding/removing videos and reordering.
+  Public and unlisted YouTube playlist links import in source order, retain
+  pending candidates across launches, and refresh without replacing a playable
+  page when verification fails. Listings and watch metadata use bounded caches.
+  Native Library links open Playlists and the original HackerTube catalog.
+  HackerTube fetches 24 source entries per API page and verifies small batches
+  before display; its generated summaries are never used for content filtering.
+  Shorts, blocked channels and existing content filters apply to both sources.
+  Credits identify HackerTube, open-index's Hacker News archive and ODC-By 1.0.
+
+  75 core tests pass, including real-layout playlist parsing, legacy private/ad/
+  Shorts exclusions, link validation, library migration, persistence, reorder,
+  queue boundaries and filtering, cache reuse and offline catalog fallback.
+  A live simulator audit passed 24 checks: public playlist metadata and order,
+  lazy pagination, local edits, HackerTube metadata, real playback progress,
+  automatic advance at end, Previous/Next, extending an existing queue with
+  subsequently loaded source videos, independent history and stop cleanup.
+  Track changes retained the same player session and stayed minimized.
+  Imported-playlist and HackerTube screens were inspected in simulator captures.
+  Native Mac UI automation reported cgWindowNotFound, so touch-menu/reorder
+  gestures were not manually exercised in this pass. Hardware PiP transitions
+  and lock-screen next/previous buttons are implemented but not verified here.
+
+  Simulator Debug and signed iPhone Release builds succeeded. Release 0.5.0,
+  bundle build 8, installed on the physical iPhone and its installed version
+  was independently queried. The complete decoded library matched before and
+  after installation: 72 subscriptions, 8 history records and 1 imported file.
+  Automatic launch was denied because the phone was locked. No phone data was
+  replaced with test fixtures. Release excludes the simulator audit entry point.
+  Local evidence: build/playlists-core-tests.log, playlists-runtime-audit.json,
+  playlists-simulator-build.log, playlists-device-build.log,
+  playlists-device-install.log, playlists-installed-app.json,
+  playlists-device-launch.json, playlists-detail.png, hackertube-catalog.png.
+  Private device backups remain ignored under build/.
+
 GlassTube 0.4.2 — player interface follow-up, November 29, 2026
 
   Portrait taps now hide/reveal the complete player interface: header, title,

@@ -37,6 +37,15 @@ Source: https://github.com/mannanshukla/glasstube
   automatic quality reduction preserves position and stops retry loops.
 - Watch Later, Continue Watching, history and local video/audio imports. Imported
   files continue to resolve when iOS changes the app's container during updates.
+- Library → Playlists: create, rename, reorder and edit local playlists. Choose
+  Add to Playlist from a video's menu. Import public or unlisted YouTube playlist
+  links; imported lists retain YouTube order and refresh from their source.
+- Ordered playlist playback with automatic advance, Previous/Next, a Play Queue
+  sheet and system next/previous commands. Older playlist videos load on demand.
+- Library → HackerTube: the [original HackerTube catalog](https://hackertube.org)
+  of videos recommended on Hacker News, sorted by recommendation count, recent
+  recommendations or upload date. It loads small pages and verifies videos with
+  the same Shorts and content filters. Opening the catalog does not enable Discover.
 - Bounded parallel feed refresh, cached verified uploads, and smaller lazy pages
   on cellular. Playback startup and a depleted cellular buffer pause queued
   background requests. Thumbnails are cached, downsampled off the UI thread,
@@ -97,17 +106,21 @@ extractor services are not used.
 
 ## Privacy and storage
 
-Subscriptions, saved items, history, settings, interests and imported files live
+Subscriptions, playlists, saved items, history, settings, interests and imported files live
 in Application Support/GlassTube. No GlassTube account, analytics SDK or remote
 inference service. Content requests go to YouTube and media/thumbnail origins;
-SponsorBlock requests go to its service only when enabled. Discovery uses
-prewritten public topic queries; raw interests/history are not sent as prompts.
+SponsorBlock requests go to its service only when enabled. The app contacts
+HackerTube's public API only when its collection is opened or paged during playback.
+HackerTube receives a sort choice and page offset, not the local library.
+Discovery uses prewritten public topic queries; raw interests/history are not
+sent as prompts.
 Optional ranking uses Apple's on-device NaturalLanguage embeddings with a
 lexical fallback. It is not a generative model.
 
 Disposable caches are bounded: metadata 1,200 entries (7 days), channel listings
 200 entries (15 minutes, with browse context reusable for 7 days), first search
-pages 20 queries (1 hour), first comment
+pages 20 queries (1 hour), playlist listings 30 entries (15 minutes), HackerTube
+20 pages of 24 source entries (6 hours; saved pages can be used offline for 7 days), first comment
 pages 30 videos (10 minutes), discovery 10 snapshots of at most 300 videos
 (6 hours), player JavaScript 3 exact versions (30 days), resolved URLs 12 in
 memory (15 minutes maximum, with an expiry safety margin). Feed persistence is
@@ -148,6 +161,9 @@ Debug builds support --open-video HTTPS_URL, --check-channel HANDLE and
 errors, not media URLs. Simulator --audit-playback VIDEO_ID runs six open/stop
 cycles and checks weak ownership. --import-subscriptions reads an explicitly
 provided Documents/SubscriptionImport.json; batches are validated and idempotent.
+Simulator --audit-playlists checks a public playlist, local playlist edits,
+HackerTube, real engine auto-advance and Previous/Next; --show-hackertube opens
+the catalog for visual checks.
 Release builds omit these entry points. No personal import file is bundled.
 
 ## Dependencies
@@ -157,6 +173,7 @@ FFmpegBuild: https://github.com/superuser404notfound/FFmpegBuild
 YouTubeKit: https://github.com/alexeichhorn/YouTubeKit
 yt-dlp EJS: https://github.com/yt-dlp/ejs
 SponsorBlock: https://sponsor.ajay.app
+HackerTube: https://hackertube.org (catalog data under ODC-By 1.0)
 Apple NaturalLanguage: https://developer.apple.com/documentation/naturallanguage
 
 GlassTube source is MIT licensed. Third-party code keeps its own licenses;

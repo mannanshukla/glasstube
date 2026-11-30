@@ -10,6 +10,8 @@ struct PlayerView: View {
     @State private var details = false
     @State private var comments = false
     @State private var sharing = false
+    @State private var addingToPlaylist = false
+    @State private var showingQueue = false
     @State private var activeMenus = Set<String>()
     @State private var hideTask: Task<Void, Never>?
     @State private var scrub: PlayerScrubbing?
@@ -65,6 +67,9 @@ struct PlayerView: View {
                                     Button { comments = true } label: { Image(systemName: "text.bubble").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Comments")
                                 }
                                 Spacer()
+                                if playback.queue != nil {
+                                    Button { showingQueue = true } label: { Image(systemName: "list.bullet").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Play Queue")
+                                }
                                 Button { library.toggleSaved(session.video) } label: { Image(systemName: library.data.saved.contains(where: { $0.id == session.video.id }) ? "bookmark.fill" : "bookmark").frame(width: 44, height: 40) }.buttonStyle(.glass).accessibilityLabel("Watch Later")
                             }
                         }.padding(.horizontal, 24).padding(.bottom, 28)
@@ -95,15 +100,24 @@ struct PlayerView: View {
         .onChange(of: comments) { _, _ in scheduleHide() }
         .onChange(of: details) { _, _ in scheduleHide() }
         .onChange(of: sharing) { _, _ in scheduleHide() }
+        .onChange(of: showingQueue) { _, _ in scheduleHide() }
+        .onChange(of: addingToPlaylist) { _, _ in scheduleHide() }
+        .onChange(of: session.video.id) { _, _ in
+            seeking = false; scrub = nil; gestureNotice = nil; noticeTask?.cancel()
+            comments = false; details = false; sharing = false
+        }
         .alert("Picture in Picture", isPresented: Binding(get: { session.pip.error != nil }, set: { if !$0 { session.pip.error = nil } })) { Button("OK") { session.pip.error = nil } } message: { Text(session.pip.error ?? "") }
         .sheet(isPresented: $comments) { NavigationStack { CommentsView(video: session.video).toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { comments = false } } } } }
         .sheet(isPresented: $details) { VideoDetailsView(video: session.video) }
         .sheet(isPresented: $sharing) { VideoShareSheet(url: session.video.url) }
+        .sheet(isPresented: $addingToPlaylist) { AddToPlaylistSheet(video: session.video) }
+        .sheet(isPresented: $showingQueue) { PlaybackQueueView() }
+        .alert("Play Queue", isPresented: Binding(get: { playback.queueError != nil && !showingQueue }, set: { if !$0 { playback.queueError = nil } })) { Button("OK") { playback.queueError = nil } } message: { Text(playback.queueError ?? "") }
     }
     private var video: some View {
         ZStack {
             MediaSurface(engine: session.engine).frame(maxWidth: .infinity, maxHeight: .infinity)
-            PlayerGestures(enabled: activeMenus.isEmpty && !comments && !details && !sharing,
+            PlayerGestures(enabled: activeMenus.isEmpty && !comments && !details && !sharing && !showingQueue && !addingToPlaylist,
                 tap: toggleControls, doubleTap: skipGesture,
                 pan: scrubGesture, pinch: { session.engine.setFill($0) })
             if showControls && scrub == nil && !session.opening && session.message == nil && session.engine.error == nil {
@@ -150,6 +164,12 @@ struct PlayerView: View {
     }
     private var optionsMenu: UIMenu {
         var items: [UIMenuElement] = []
+        if playback.queue != nil {
+            items.append(action("Play Queue", symbol: "list.bullet") { showingQueue = true })
+            items.append(action("Previous Video", symbol: "backward.end.fill", attributes: playback.canGoPrevious && !playback.advancing ? [] : .disabled) { playback.previous() })
+            items.append(action("Next Video", symbol: "forward.end.fill", attributes: playback.canGoNext && !playback.advancing ? [] : .disabled) { playback.next() })
+        }
+        items.append(action("Add to Playlist", symbol: "text.badge.plus") { addingToPlaylist = true })
         if session.video.isYouTube {
             items.append(UIMenu(title: "Quality", children: [360, 720, 1080, 1440, 2160].map { resolution in
                 action("\(resolution)p", selected: library.data.preferredResolution == resolution) {
@@ -254,7 +274,7 @@ struct PlayerView: View {
     }
     private func scheduleHide() {
         hideTask?.cancel()
-        guard controlsVisible, activeMenus.isEmpty, !comments, !details, !sharing, !session.paused, !session.opening, !seeking, !UIAccessibility.isVoiceOverRunning else { return }
+        guard controlsVisible, activeMenus.isEmpty, !comments, !details, !sharing, !showingQueue, !addingToPlaylist, !session.paused, !session.opening, !seeking, !UIAccessibility.isVoiceOverRunning else { return }
         hideTask = Task {
             do { try await Task.sleep(for: .seconds(4)) } catch { return }
             withAnimation(.easeOut(duration: 0.2)) { controlsVisible = false }

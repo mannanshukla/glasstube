@@ -62,7 +62,8 @@ enum YouTubePages {
             guard let dict = value as? [String: Any] else { return [] }
             let excluded = ["adSlotRenderer", "promotedSparklesWebRenderer", "promotedVideoRenderer", "reelShelfRenderer", "shortsLockupViewModel", "richShelfRenderer", "inFeedAdLayoutRenderer"]
             if dict.keys.contains(where: { excluded.contains($0) }) { return [] }
-            if let v = dict["videoRenderer"] as? [String: Any], let id = v["videoId"] as? String, VideoLink.isVideoID(id), seen.insert(id).inserted {
+            if let v = (dict["videoRenderer"] ?? dict["playlistVideoRenderer"]) as? [String: Any], let id = v["videoId"] as? String, VideoLink.isVideoID(id), seen.insert(id).inserted {
+                guard v["isPlayable"] as? Bool != false else { return [] }
                 let byline = v["ownerText"] ?? v["longBylineText"] ?? v["shortBylineText"]
                 let channelID = objects(byline ?? [:], key: "browseEndpoint").first?["browseId"] as? String
                 let thumbs = (v["thumbnail"] as? [String: Any])?["thumbnails"] as? [[String: Any]]
@@ -100,6 +101,20 @@ enum YouTubePages {
         }
         let next = VideoContinuation(token: nextToken(primary), clientVersion: clientVersion(html))
         return VideoPage(videos: videos(in: primary), continuation: next.hasMore ? next : nil)
+    }
+    static func playlist(_ html: String, expectedID: String) throws -> YouTubePlaylistPage {
+        let root = try WatchPage.object(in: html, after: "ytInitialData =")
+        let header = objects(root, key: "playlistHeaderRenderer").first
+        let legacy = objects(root, key: "playlistVideoListRenderer").first
+        guard (header?["playlistId"] as? String ?? legacy?["playlistId"] as? String) == expectedID else {
+            throw GlassTubeError.message("This playlist is private, unavailable, or couldn’t be read from YouTube.")
+        }
+        guard let tab = objects(root["contents"] ?? [:], key: "tabRenderer").first(where: { $0["selected"] as? Bool == true }), let content = tab["content"] else {
+            throw GlassTubeError.message("YouTube didn’t return this playlist’s videos.")
+        }
+        let title = text(objects(root["metadata"] ?? [:], key: "playlistMetadataRenderer").first?["title"] ?? header?["title"])
+        let next = VideoContinuation(token: nextToken(content), clientVersion: clientVersion(html))
+        return YouTubePlaylistPage(id: expectedID, title: title.isEmpty ? "YouTube Playlist" : title, videos: videos(in: content), continuation: next.hasMore ? next : nil)
     }
     static func channel(_ html: String, expectedID: String) throws -> ParsedFeed {
         let root = try WatchPage.object(in: html, after: "ytInitialData =")

@@ -48,6 +48,8 @@ struct LibraryView: View {
         List {
             Section {
                 Button("Open a file", systemImage: "folder", action: importFile)
+                NavigationLink { PlaylistsView() } label: { Label("Playlists", systemImage: "music.note.list") }
+                NavigationLink { HackerTubeView() } label: { Label("HackerTube", systemImage: "play.rectangle.on.rectangle") }
             }
             Section("Watch Later") {
                 if library.data.saved.isEmpty { Text("No Saved Videos").foregroundStyle(.secondary) }
@@ -138,6 +140,7 @@ struct OpenVideoSheet: View {
     @Environment(\.dismiss) private var dismiss
     let play: (Video) -> Void
     let importFile: () -> Void
+    let playlist: (String) -> Void
     @State private var input = ""
     @State private var error: String?
     var body: some View {
@@ -145,14 +148,14 @@ struct OpenVideoSheet: View {
             Form {
                 Section {
                     TextField("https://…", text: $input).textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.go).onSubmit(open)
-                } header: { Text("Video link") } footer: { Text("YouTube or a direct video or audio URL. Shorts aren’t supported.") }
+                } header: { Text("Video or playlist link") }
                 if let error { Section { Text(error).foregroundStyle(.red) } }
                 Section { Button("Choose a file", systemImage: "folder", action: importFile) }
             }
             .navigationTitle("Open a video").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Play", action: open).disabled(input.isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Open", action: open).disabled(input.isEmpty) }
             }
         }.presentationDetents([.medium, .large])
     }
@@ -160,6 +163,7 @@ struct OpenVideoSheet: View {
         do {
             switch try VideoLink.parse(input) {
             case .youtube(let id): play(.youtube(id))
+            case .playlist(let id): playlist(id)
             case .direct(let url): play(Video(id: url.absoluteString, title: url.deletingPathExtension().lastPathComponent, channelName: url.host ?? "Video", sourceURL: url))
             }
         } catch { self.error = error.localizedDescription }
@@ -213,13 +217,14 @@ struct SettingsView: View {
                         clearingCache = true
                         Task {
                             await library.service.clearCache(); await StreamResolver.shared.clearCache()
+                            await HackerTubeService.shared.clearCache()
                             await ThumbnailPipeline.shared.clear()
                             await library.clearDiscoveryCache()
                             clearingCache = false; cacheCleared = true
                         }
                     }.disabled(clearingCache)
                 }
-                Section("GlassTube 0.4.2") {
+                Section("GlassTube 0.5.0") {
                     NavigationLink("Open-source credits") { CreditsView() }
                 }
             }
@@ -316,6 +321,7 @@ struct CreditsView: View {
                 Text("Includes Meriyah (ISC) and Astring (MIT). Extraction runs locally with JavaScriptCore.").font(.footnote).foregroundStyle(.secondary)
             }
             Section("Community segments") { Link("SponsorBlock · Ajay Ramachandran and contributors", destination: URL(string: "https://sponsor.ajay.app")!) }
+            Section("Video catalog") { NavigationLink("HackerTube · Sources and License", destination: HackerTubeCreditsView()) }
         }.navigationTitle("Credits").navigationBarTitleDisplayMode(.inline)
     }
 }

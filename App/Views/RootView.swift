@@ -11,7 +11,13 @@ struct RootView: View {
     @State private var tab = 0
     @State private var searchInput = ""
     @State private var searchSubmission = 0
-    enum Sheet: String, Identifiable { case channel, video, settings; var id: String { rawValue } }
+    enum Sheet: String, Identifiable {
+        case channel, video, settings
+        #if DEBUG
+        case hackerTube
+        #endif
+        var id: String { rawValue }
+    }
 
     var body: some View {
         TabView(selection: $tab) {
@@ -37,6 +43,7 @@ struct RootView: View {
                 NavigationStack {
                     LibraryView(play: play, importFile: { importFile = true })
                         .navigationTitle("Library")
+                        .navigationDestination(item: Binding(get: { library.playlistToOpen }, set: { library.playlistToOpen = $0 })) { PlaylistDetailView(id: $0) }
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { sheet = .settings } } }
                 }
             }
@@ -53,15 +60,21 @@ struct RootView: View {
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .channel: FollowChannelSheet()
-            case .video: OpenVideoSheet(play: { video in self.sheet = nil; Task { @MainActor in try? await Task.sleep(for: .milliseconds(350)); play(video) } }, importFile: { self.sheet = nil; importFile = true })
+            case .video: OpenVideoSheet(play: { video in self.sheet = nil; Task { @MainActor in try? await Task.sleep(for: .milliseconds(350)); play(video) } }, importFile: { self.sheet = nil; importFile = true }, playlist: { id in self.sheet = nil; Task { @MainActor in try? await Task.sleep(for: .milliseconds(350)); library.playlistLink = PlaylistImportRequest(input: id) } })
             case .settings: SettingsView()
+            #if DEBUG
+            case .hackerTube: NavigationStack { HackerTubeView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { self.sheet = nil } } } }
+            #endif
             }
         }
+        .sheet(item: Binding(get: { library.playlistVideoToAdd }, set: { library.playlistVideoToAdd = $0 })) { AddToPlaylistSheet(video: $0) }
+        .sheet(item: Binding(get: { library.playlistLink }, set: { library.playlistLink = $0 })) { ImportPlaylistSheet(input: $0.input) }
         .fullScreenCover(isPresented: $playback.isPresented) {
             if let session = playback.session { PlayerView(session: session) }
         }
         .environment(playback)
         .onChange(of: playback.isPresented) { _, _ in playback.presentationChanged() }
+        .onChange(of: library.playlistToOpen) { _, id in if id != nil { tab = 2 } }
         .onChange(of: scenePhase) { _, phase in playback.sceneChanged(phase, library: library) }
         .fileImporter(isPresented: $importFile, allowedContentTypes: [.movie, .audio], allowsMultipleSelection: false) { result in
             Task {
@@ -86,6 +99,7 @@ struct RootView: View {
             library.updateRecommendations()
             #if DEBUG
             let args = ProcessInfo.processInfo.arguments
+            if args.contains("--show-hackertube") { tab = 2; sheet = .hackerTube }
             if args.contains("--import-subscriptions") {
                 do { try await library.importSubscriptions(at: URL.documentsDirectory.appendingPathComponent("SubscriptionImport.json")) }
                 catch { library.storageError = error.localizedDescription }
@@ -93,6 +107,7 @@ struct RootView: View {
             if let index = args.firstIndex(of: "--open-video"), args.indices.contains(index + 1), let link = try? VideoLink.parse(args[index + 1]) { open(link) }
             if let index = args.firstIndex(of: "--check-channel"), args.indices.contains(index + 1) { await DiscoveryDiagnostics.run(channel: args[index + 1], service: library.service) }
             #if targetEnvironment(simulator)
+            if args.contains("--audit-playlists") { tab = 2; await PlaylistDiagnostics.run(playback: playback, library: library) }
             if let index = args.firstIndex(of: "--audit-playback"), args.indices.contains(index + 1) { await PlaybackMemoryAudit.run(playback: playback, library: library, videoID: args[index + 1]) }
             #endif
             #endif
@@ -116,6 +131,7 @@ struct RootView: View {
     private func open(_ link: VideoLink) {
         switch link {
         case .youtube(let id): play(.youtube(id))
+        case .playlist(let id): library.playlistLink = PlaylistImportRequest(input: id)
         case .direct(let url): play(Video(id: url.absoluteString, title: url.deletingPathExtension().lastPathComponent, channelName: url.host ?? "Video", sourceURL: url))
         }
     }
@@ -240,6 +256,7 @@ struct VideoActions: View {
     let video: Video
     var body: some View {
         Button(library.data.saved.contains(where: { $0.id == video.id }) ? "Remove from Watch Later" : "Watch Later", systemImage: "bookmark") { library.toggleSaved(video) }
+        Button("Add to Playlist", systemImage: "text.badge.plus") { library.playlistVideoToAdd = video }
         if video.isYouTube {
             Button("More Like This", systemImage: "hand.thumbsup") { library.feedback(.moreLikeThis, for: video) }
             if let id = video.channelID, !library.data.channels.contains(where: { $0.id == id }) {

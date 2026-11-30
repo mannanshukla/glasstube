@@ -65,6 +65,7 @@ struct SearchView: View {
             do {
                 switch try VideoLink.parse(query) {
                 case .youtube(let id): play(.youtube(id))
+                case .playlist(let id): library.playlistLink = PlaylistImportRequest(input: id)
                 case .direct(let url): play(Video(id: url.absoluteString, title: url.deletingPathExtension().lastPathComponent, channelName: url.host ?? "Video", sourceURL: url))
                 }
             } catch { self.error = error.localizedDescription }

@@ -34,6 +34,7 @@ actor YouTubeService {
     private let commentCache: LocalCache
     private let requestCache: LocalCache
     private let channelCache: LocalCache
+    private let playlistCache: LocalCache
     private let scheduler: RequestScheduler
     private(set) var cooldownUntil: Date?
     private var pages: [String: (html: String, date: Date)] = [:]
@@ -52,6 +53,7 @@ actor YouTubeService {
         commentCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Comments"), limit: 30)
         requestCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Requests"), limit: 1)
         channelCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Channels"), limit: 200)
+        playlistCache = LocalCache(directory: cacheDirectory.appendingPathComponent("Playlists"), limit: 30)
         cooldownUntil = requestCache.read("cooldown", as: Date.self)?.value
     }
 
@@ -324,6 +326,19 @@ actor YouTubeService {
         return ParsedFeed(channel: channel, videos: videos, continuation: next.hasMore ? next : nil)
     }
 
+    func playlist(_ id: String, force: Bool = false) async throws -> YouTubePlaylistPage {
+        guard PlaylistLink.isID(id) else { throw GlassTubeError.message("Invalid playlist link.") }
+        if !force, let cached = playlistCache.read(id, as: YouTubePlaylistPage.self), cached.isFresh() { return cached.value }
+        let html = String(decoding: try await data(at: URL(string: "https://www.youtube.com/playlist?list=\(id)&hl=en")!, resource: "This playlist"), as: UTF8.self)
+        let page = try YouTubePages.playlist(html, expectedID: id)
+        playlistCache.write(page, key: id, ttl: 900)
+        return page
+    }
+
+    func morePlaylist(_ continuation: VideoContinuation) async throws -> VideoPage {
+        try await nextPage(continuation, endpoint: "browse")
+    }
+
     func comments(for id: String, continuation: String? = nil, version: String? = nil, force: Bool = false) async throws -> CommentPage {
         guard VideoLink.isVideoID(id) else { throw GlassTubeError.message("Invalid video ID.") }
         let cached = continuation == nil ? commentCache.read(id, as: CommentPage.self) : nil
@@ -348,6 +363,6 @@ actor YouTubeService {
     }
 
     func clearCache() {
-        metadataCache.clear(); searchCache.clear(); commentCache.clear(); channelCache.clear(); pages.removeAll()
+        metadataCache.clear(); searchCache.clear(); commentCache.clear(); channelCache.clear(); playlistCache.clear(); pages.removeAll()
     }
 }

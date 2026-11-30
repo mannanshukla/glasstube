@@ -74,13 +74,14 @@ struct LibraryData: Codable, Sendable {
     var contentOverrides: [String: ContentOverride] = [:]
     var impressions: [String: VideoImpression] = [:]
     var importedSubscriptionBatches: [String] = []
+    var playlists: [SavedPlaylist] = []
 
     init() {}
     enum CodingKeys: String, CodingKey {
         case channels, feed, saved, history, sponsorBlockEnabled, lastRefresh, feedback, imported
         case recommendationsEnabled, backgroundPlayback, preferredResolution, playbackSpeed, recommendationResetAt, interests
         case adaptiveQuality, hideSyntheticContent, blockedChannels, contentOverrides, impressions, importedSubscriptionBatches
-        case subscriptionFeedDefaultApplied
+        case subscriptionFeedDefaultApplied, playlists
     }
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -106,6 +107,7 @@ struct LibraryData: Codable, Sendable {
         contentOverrides = try c.decodeIfPresent([String: ContentOverride].self, forKey: .contentOverrides) ?? [:]
         impressions = try c.decodeIfPresent([String: VideoImpression].self, forKey: .impressions) ?? [:]
         importedSubscriptionBatches = try c.decodeIfPresent([String].self, forKey: .importedSubscriptionBatches) ?? []
+        playlists = try c.decodeIfPresent([SavedPlaylist].self, forKey: .playlists) ?? []
     }
 }
 
@@ -116,6 +118,7 @@ enum GlassTubeError: LocalizedError {
 
 enum VideoLink: Equatable {
     case youtube(String)
+    case playlist(String)
     case direct(URL)
 
     static let youtubeHosts: Set<String> = ["youtube.com", "www.youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be", "www.youtu.be"]
@@ -125,6 +128,7 @@ enum VideoLink: Equatable {
             throw GlassTubeError.message("Paste a complete HTTPS video link.")
         }
         if youtubeHosts.contains(host) {
+            if url.path == "/playlist" { return .playlist(try PlaylistLink.parse(value)) }
             let parts = url.pathComponents.filter { $0 != "/" }
             if parts.first == "shorts" { throw GlassTubeError.message("Shorts are hidden in GlassTube.") }
             let id: String?

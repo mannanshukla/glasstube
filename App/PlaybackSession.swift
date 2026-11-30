@@ -34,17 +34,28 @@ final class PlaybackSession {
     private var lastDiagnostic = Date.distantPast
     #endif
 
-    var position: Double { engine.position }
-    var duration: Double { engine.duration }
+    var position: Double { media == nil ? 0 : engine.position }
+    var duration: Double { media == nil ? (video.duration ?? 0) : engine.duration }
     var paused: Bool { engine.paused }
     var buffering: Bool { engine.buffering }
-    var loaded: Bool { engine.loaded }
+    var loaded: Bool { media != nil && engine.loaded }
     var displayQuality: String { quality }
     func setPaused(_ value: Bool) { userPaused = value; engine.setPaused(value); didUpdate?() }
     func togglePause() { setPaused(!paused) }
     func seek(_ seconds: Double) { progress.resetSample(); engine.seek(seconds); didUpdate?() }
 
     init(video: Video) { self.video = video }
+
+    func replaceVideo(_ video: Video) {
+        savePosition()
+        requestID = UUID(); recoveryTask?.cancel(); recoveryTask = nil
+        sponsorTask?.cancel(); segments = []; ignored = []; skipped = nil; sponsorStatus = ""
+        reserveBandwidth(false)
+        engine.setPaused(true)
+        self.video = video; media = nil; opening = true; reconnecting = false
+        message = nil; quality = ""; progress = WatchProgress(); lastSave = .distantPast
+        userPaused = false
+    }
 
     func open(library: LibraryStore, force: Bool = false) async {
         recoveryTask?.cancel(); recoveryTask = nil; recovery = PlaybackRecovery()
@@ -136,7 +147,7 @@ final class PlaybackSession {
         }
         if let skipped, position > skipped.end + 8 { self.skipped = nil }
         if loaded, progress.seconds > 0, Date().timeIntervalSince(lastSave) > 15 { savePosition() }
-        if pip.active { userPaused = engine.paused }
+        if pip.active && !opening { userPaused = engine.paused }
         if !closed, !opening, !pip.preparing, message == nil, recoveryTask == nil, let library {
             let action = recovery.evaluate(now: Date(), position: position, loaded: loaded, buffering: buffering,
                                            failed: engine.error != nil, paused: userPaused || engine.paused, atEnd: engine.ended, seeking: engine.seeking)
@@ -168,7 +179,7 @@ final class PlaybackSession {
         seek(skipped.start); self.skipped = nil
     }
     func savePosition() {
-        guard loaded else { return }
+        guard loaded, !opening else { return }
         library?.record(video, position: position, duration: duration, watchedSeconds: progress.takeSeconds())
         lastSave = Date()
     }

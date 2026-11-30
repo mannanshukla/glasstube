@@ -25,6 +25,13 @@ final class LibraryStore {
     private var discoveryGeneration = UUID()
     private var discoveredPool: [Video] = []
     var storageError: String?
+    var playlistVideoToAdd: Video?
+    var playlistLink: PlaylistImportRequest?
+    var playlistToOpen: String?
+    private(set) var loadingPlaylists = Set<String>()
+    private(set) var playlistErrors: [String: String] = [:]
+    @ObservationIgnored private var playlistTasks: [String: Task<Void, Never>] = [:]
+    let hackerTube = HackerTubeStore()
     let service = YouTubeService()
     let network = NetworkState.shared
     private let disk: DiskLibrary
@@ -88,6 +95,93 @@ final class LibraryStore {
 
     func isVisible(_ video: Video) -> Bool { ContentFilter.hiddenReason(video, library: data) == nil }
     func visible(_ videos: [Video]) -> [Video] { videos.filter(isVisible) }
+
+    func playlist(_ id: String) -> SavedPlaylist? { data.playlists.first { $0.id == id } }
+    @discardableResult func createPlaylist(_ name: String, video: Video? = nil) -> String? {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return nil }
+        var playlist = SavedPlaylist(name: String(name.prefix(120)))
+        if let video { playlist.append([video]) }
+        data.playlists.insert(playlist, at: 0); persist()
+        return playlist.id
+    }
+    func renamePlaylist(_ id: String, name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty, let index = data.playlists.firstIndex(where: { $0.id == id && $0.isLocal }) else { return }
+        data.playlists[index].name = String(name.prefix(120)); persist()
+    }
+    func deletePlaylist(_ id: String) {
+        playlistTasks[id]?.cancel()
+        data.playlists.removeAll { $0.id == id }; playlistErrors[id] = nil; persist()
+    }
+    func add(_ video: Video, toPlaylist id: String) {
+        guard let index = data.playlists.firstIndex(where: { $0.id == id && $0.isLocal }) else { return }
+        data.playlists[index].append([video]); persist()
+    }
+    func remove(_ ids: Set<String>, fromPlaylist id: String) {
+        guard let index = data.playlists.firstIndex(where: { $0.id == id && $0.isLocal }) else { return }
+        data.playlists[index].videos.removeAll { ids.contains($0.id) }; persist()
+    }
+    func movePlaylistVideos(_ id: String, from: IndexSet, to: Int) {
+        guard let index = data.playlists.firstIndex(where: { $0.id == id && $0.isLocal }) else { return }
+        data.playlists[index].move(from: from, to: to); persist()
+    }
+    func importPlaylist(_ input: String) async throws -> String {
+        let remoteID = try PlaylistLink.parse(input)
+        if let existing = data.playlists.first(where: { $0.youtubeID == remoteID }) { return existing.id }
+        let page = try await service.playlist(remoteID)
+        try Task.checkCancellation()
+        if let existing = data.playlists.first(where: { $0.youtubeID == remoteID }) { return existing.id }
+        var playlist = SavedPlaylist(name: page.title, youtubeID: remoteID)
+        playlist.rememberOrder(page.videos)
+        var cursor = page.continuation ?? VideoContinuation()
+        cursor.pending = page.videos + cursor.pending
+        playlist.continuation = cursor.hasMore ? cursor : nil; playlist.refreshedAt = Date()
+        data.playlists.insert(playlist, at: 0); persist()
+        await loadPlaylist(playlist.id)
+        return playlist.id
+    }
+    func loadPlaylist(_ id: String, refresh: Bool = false) async {
+        if let task = playlistTasks[id] { await task.value; if !refresh { return } }
+        guard let playlist = playlist(id), let remoteID = playlist.youtubeID, refresh || playlist.hasMore || playlist.refreshedAt == nil else { return }
+        loadingPlaylists.insert(id); playlistErrors[id] = nil
+        let task = Task { [weak self] in
+            guard let self else { return }
+            defer { self.loadingPlaylists.remove(id); self.playlistTasks[id] = nil }
+            do {
+                var updated = playlist
+                let page: VideoPage
+                if refresh || playlist.refreshedAt == nil {
+                    let fresh = try await self.service.playlist(remoteID, force: refresh)
+                    updated.name = fresh.title; updated.videos = []; updated.order = []
+                    page = VideoPage(videos: fresh.videos, continuation: fresh.continuation)
+                } else if let cursor = playlist.continuation {
+                    page = try await self.service.morePlaylist(cursor)
+                } else { return }
+                updated.rememberOrder(page.videos + (page.continuation?.pending ?? []))
+                let limit = updated.videos.isEmpty ? self.network.policy.initialVideos : self.network.policy.pageVideos
+                let seen = Set(updated.videos.map(\.id))
+                let candidates = page.videos.filter { !seen.contains($0.id) }
+                let batchSize = max(6, limit * 2)
+                let checked = await self.service.longForm(Array(candidates.prefix(batchSize)), limit: limit)
+                try Task.checkCancellation()
+                var cursor = page.continuation ?? VideoContinuation()
+                cursor.pending = checked.remaining + Array(candidates.dropFirst(batchSize)) + cursor.pending
+                updated.continuation = cursor.hasMore ? cursor : nil
+                updated.append(checked.videos); updated.refreshedAt = Date()
+                guard let index = self.data.playlists.firstIndex(where: { $0.id == id }) else { return }
+                if checked.unverified > 0 || (checked.videos.isEmpty && !checked.remaining.isEmpty) {
+                    self.playlistErrors[id] = "Some videos couldn’t be verified. Try again, or refresh the playlist."
+                    // A failed refresh keeps the last playable page available.
+                    if refresh && updated.videos.isEmpty { return }
+                }
+                self.data.playlists[index] = updated; self.persist()
+            } catch is CancellationError { }
+            catch { self.playlistErrors[id] = error.localizedDescription }
+        }
+        playlistTasks[id] = task
+        await task.value
+    }
     func setAdaptiveQuality(_ value: Bool) { data.adaptiveQuality = value; persist() }
     func setHideSynthetic(_ value: Bool) { data.hideSyntheticContent = value; persist(); updateRecommendations() }
     func classify(_ video: Video, as kind: ContentOverrideKind?) {
@@ -444,6 +538,7 @@ final class LibraryStore {
         do {
             if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
             data.imported.removeAll { $0.id == video.id }; data.saved.removeAll { $0.id == video.id }; data.history.removeAll { $0.id == video.id }
+            for index in data.playlists.indices { data.playlists[index].videos.removeAll { $0.id == video.id } }
             persist(); updateRecommendations()
         } catch { storageError = error.localizedDescription }
     }
