@@ -85,8 +85,7 @@ struct PlaylistDetailView: View {
                     if let error = library.playlistErrors[id] {
                         CollectionErrorRow(message: error, retry: { Task { await library.loadPlaylist(id) } })
                     } else if library.loadingPlaylists.contains(id) || playlist.hasMore {
-                        HStack { Spacer(); ProgressView(); Spacer() }
-                            .task(id: playlist.continuation?.identity) { await library.loadPlaylist(id) }
+                        PaginationFooter(cursor: playlist.continuation?.identity) { await library.loadPlaylist(id) }
                     } else if videos.isEmpty {
                         ContentUnavailableView("No Playable Videos", systemImage: "play.slash").listRowBackground(Color.clear)
                     }
@@ -208,8 +207,7 @@ struct HackerTubeView: View {
             if let error = catalog.error {
                 CollectionErrorRow(message: error, retry: { Task { await catalog.load(library: library) } })
             } else if catalog.loading || catalog.hasMore {
-                HStack { Spacer(); ProgressView(); Spacer() }
-                    .task(id: catalog.cursorID) { await catalog.load(library: library) }
+                PaginationFooter(cursor: catalog.cursorID) { await catalog.load(library: library) }
             } else if videos.isEmpty {
                 ContentUnavailableView("No Playable Videos", systemImage: "play.slash").listRowBackground(Color.clear)
             }

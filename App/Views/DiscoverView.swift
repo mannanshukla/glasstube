@@ -26,8 +26,7 @@ struct DiscoverView: View {
                         Button("Load More") { Task { await library.loadMoreDiscovery() } }.buttonStyle(.glass)
                     }.frame(maxWidth: .infinity)
                 } else if library.discovery?.hasMore == true {
-                    ProgressView().frame(maxWidth: .infinity).padding(20)
-                        .task(id: library.discovery?.videos.count) { await library.loadMoreDiscovery() }
+                    PaginationFooter(cursor: library.discovery?.videos.count) { await library.loadMoreDiscovery() }
                 } else if library.discoveryVideos.isEmpty {
                     ContentUnavailableView("No Videos", systemImage: "safari")
                 }

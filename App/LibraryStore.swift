@@ -404,9 +404,10 @@ final class LibraryStore {
     var paginationError: String? { paginationErrors.values.first }
 
     func loadMoreFeed() async {
-        guard loadingChannels.isEmpty, !isCheckingUploads, !data.channels.isEmpty else { return }
+        guard !Task.isCancelled, loadingChannels.isEmpty, !isCheckingUploads, !data.channels.isEmpty else { return }
         let channels = data.channels
         for _ in channels.indices {
+            guard !Task.isCancelled else { return }
             let channel = channels[nextFeedChannel % channels.count]; nextFeedChannel += 1
             guard hasMoreUploads(channel.id) else { continue }
             let count = data.feed.count
@@ -416,6 +417,7 @@ final class LibraryStore {
     }
 
     func loadMore(_ channel: Channel) async {
+        guard !Task.isCancelled else { return }
         if let existing = paginationTasks[channel.id] { await existing.value; return }
         // Appending rows changes the lazy footer's identity. Finish saving and ranking
         // the fetched page even when SwiftUI cancels the footer's task in that update.

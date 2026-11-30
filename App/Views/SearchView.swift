@@ -38,7 +38,7 @@ struct SearchView: View {
                                     Button("Try Again") { Task { await loadMore() } }
                                     Button("Refresh Search") { submit(force: true) }
                                 }.buttonStyle(.glass)
-                            } else { ProgressView().padding(12).task(id: result.continuation?.identity) { await loadMore() } }
+                            } else { PaginationFooter(cursor: result.continuation?.identity) { await loadMore() } }
                         }.frame(maxWidth: .infinity).padding(.vertical, 12)
                     }
                 } else if !working && error == nil {

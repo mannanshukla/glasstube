@@ -19,24 +19,25 @@ struct RootView: View {
         var id: String { rawValue }
     }
 
-    var body: some View {
+    private var tabs: some View {
         TabView(selection: $tab) {
             Tab("Subscriptions", systemImage: "play.rectangle", value: 0) {
                 NavigationStack {
                     FeedView(play: play, addChannel: { sheet = .channel }, openVideo: { sheet = .video })
                         .navigationTitle("Subscriptions").toolbar { primaryToolbar }
-                }
+                }.transformEnvironment(\.paginationEnabled) { $0 = $0 && tab == 0 }
             }
             Tab("Channels", systemImage: "dot.radiowaves.left.and.right", value: 1) {
                 NavigationStack {
                     ChannelsView(add: { sheet = .channel }, play: play)
                         .navigationTitle("Channels")
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Follow channel", systemImage: "plus") { sheet = .channel } } }
-                }
+                }.transformEnvironment(\.paginationEnabled) { $0 = $0 && tab == 1 }
             }
             if library.data.recommendationsEnabled {
                 Tab("Discover", systemImage: "safari", value: 4) {
                     NavigationStack { DiscoverView(play: play).navigationTitle("Discover") }
+                        .transformEnvironment(\.paginationEnabled) { $0 = $0 && tab == 4 }
                 }
             }
             Tab("Library", systemImage: "bookmark", value: 2) {
@@ -45,18 +46,23 @@ struct RootView: View {
                         .navigationTitle("Library")
                         .navigationDestination(item: Binding(get: { library.playlistToOpen }, set: { library.playlistToOpen = $0 })) { PlaylistDetailView(id: $0) }
                         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button("Settings", systemImage: "gearshape") { sheet = .settings } } }
-                }
+                }.transformEnvironment(\.paginationEnabled) { $0 = $0 && tab == 2 }
             }
             Tab("Search", systemImage: "magnifyingglass", value: 3, role: .search) {
                 NavigationStack { SearchView(input: $searchInput, submission: searchSubmission, play: play).navigationTitle("Search") }
+                    .transformEnvironment(\.paginationEnabled) { $0 = $0 && tab == 3 }
             }
         }
-        .searchable(text: $searchInput, prompt: "Search YouTube")
+    }
+
+    var body: some View {
+        tabs.searchable(text: $searchInput, prompt: "Search YouTube")
         .tabViewSearchActivation(.searchTabSelection)
         .onSubmit(of: .search) { tab = 3; searchSubmission += 1 }
         .tabViewBottomAccessory(isEnabled: playback.session != nil && !playback.isPresented) {
             if let session = playback.session { MiniPlayer(session: session) }
         }
+        .environment(\.paginationEnabled, !playback.isPresented && sheet == nil && !importFile && library.playlistVideoToAdd == nil && library.playlistLink == nil)
         .sheet(item: $sheet) { sheet in
             switch sheet {
             case .channel: FollowChannelSheet()
@@ -64,6 +70,7 @@ struct RootView: View {
             case .settings: SettingsView()
             #if DEBUG
             case .hackerTube: NavigationStack { HackerTubeView().toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { self.sheet = nil } } } }
+                    .environment(\.paginationEnabled, !playback.isPresented)
             #endif
             }
         }
@@ -218,7 +225,7 @@ struct UploadPaginationFooter: View {
                     Text(error).font(.footnote).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     Button("Try Again") { Task { await load() } }.buttonStyle(.glass)
                 } else {
-                    ProgressView().padding(12).task(id: count) { await load() }
+                    PaginationFooter(cursor: count) { await load() }
                 }
             }.frame(maxWidth: .infinity).padding(.vertical, 12)
         }

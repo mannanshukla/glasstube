@@ -46,7 +46,7 @@ for mode in ['Debug','Release']:
         INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO;
         INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
         ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
-        TARGETED_DEVICE_FAMILY = "1,2"; CURRENT_PROJECT_VERSION = 10; MARKETING_VERSION = 0.5.2;
+        TARGETED_DEVICE_FAMILY = "1,2"; CURRENT_PROJECT_VERSION = 11; MARKETING_VERSION = 0.5.3;
         SUPPORTED_PLATFORMS = "iphoneos iphonesimulator"; SUPPORTS_MACCATALYST = NO;
         SWIFT_EMIT_LOC_STRINGS = YES; ENABLE_PREVIEWS = YES;
         LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";

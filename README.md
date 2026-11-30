@@ -18,6 +18,9 @@ Source: https://github.com/mannanshukla/glasstube
   can be enabled in Settings, with topic filters and a written interests profile.
 - Shorts are excluded using definite watch-page metadata. Unverified items are
   kept out. Search, channel archives and the feed paginate as you scroll.
+  Automatic next pages wait until the loading row is visible and its tab is
+  active; opening the player or backgrounding pauses this work. A page already
+  owned by the library can finish saving without starting another hidden page.
 - Search supports normal phrases and ytsearch: / ytsearch10: input, with ten
   verified results per page. Read public comments without signing in.
 - AetherEngine plays separate YouTube video/audio tracks through an on-device
@@ -178,6 +181,11 @@ the catalog for visual checks.
 Simulator --audit-background uses a separate demonstration library containing
 the local nasa-earth-demo film. It checks pause/minimize and queue behavior,
 then waits for Home and foreground transitions through Device Hub.
+Simulator --audit-pagination opens a local grid/list fixture without touching
+the library or network. Scroll to its footer, cover it, change the hidden cursor,
+and use Home/foreground transitions. Documents/PaginationDiagnostics.json records
+requests, completion and cancellation; scene-change events provide the current
+phase (a suspended load closure can retain its original environment snapshot).
 Release builds omit these entry points. No personal import file is bundled.
 
 ## Dependencies

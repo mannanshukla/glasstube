@@ -1,3 +1,40 @@
+GlassTube 0.5.3 — pagination visibility, November 30, 2026
+
+  Automatic next-page requests now wait for the footer to enter the viewport,
+  with a 150ms cancellable delay to avoid starting work during a brief pass.
+  The active tab, player presentation and app scene also gate pagination.
+  This applies to the subscription feed, channel archives, search, optional
+  Discover, imported playlists and HackerTube. The feed's round-robin loader
+  checks cancellation before visiting another channel. Store-owned work can
+  finish its current bounded page operation and persist it after the footer
+  leaves; explicit playlist queue loading remains available in the background.
+
+  82 core tests passed. Debug simulator and signed Release builds succeeded.
+  A simulator-only local fixture exercised the same PaginationFooter used by
+  the app in both LazyVGrid/ScrollView and List. Real Device Hub scrolling showed
+  no request before reaching the footer, one completed page pushing the footer
+  offscreen without another request, cancellation under a full-screen cover,
+  no request after changing a hidden cursor, and successful resumption on return.
+  A real Home transition cancelled an in-flight list request; foregrounding
+  restarted it and completed the page. Eight checks against the event trace
+  passed. Navigation and local video rendering were also checked in the normal
+  app. This verifies lifecycle behavior, not a measured cellular-data or battery
+  reduction. No new long-duration playback or PiP soak was performed.
+
+  Release 0.5.3, bundle build 11, passed codesign verification, installed and
+  launched on the physical iPhone. Installed version and running process were
+  queried separately. Before first launch, the entire decoded library matched
+  a fresh backup: 72 subscriptions, 333 feed entries, 9 history records and
+  1 imported file, plus all other fields. The UI fixture is excluded from Release.
+
+  Evidence: build/pagination-core-tests.log, pagination-runtime-audit.json,
+  pagination-runtime-checks.json, pagination-simulator-build.log,
+  pagination-device-build.log, pagination-installed-app.json,
+  pagination-device-processes.json and pagination-library-preservation.json.
+  Private device backups remain ignored under build/.
+  Platform reference: Apple onScrollVisibilityChange(threshold:_:)
+  https://developer.apple.com/documentation/swiftui/view/onscrollvisibilitychange(threshold:_:)
+
 GlassTube 0.5.2 — background and cache efficiency, November 29, 2026
 
   Backgrounding holds queued feed/profile requests and thumbnail downloads;
